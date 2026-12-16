@@ -46,9 +46,9 @@ No `npm`, bundler, or local server is required for basic browsing:
 
 ## Credits & Licences
 
-* **Viewer:** [Aladin Lite](https://unistra.fr) by CDS Strasbourg (`LGPL-3.0-or-later`).
-* **Ephemerides:** [Astronomy Engine](https://github.com) by Don Cross (`MIT`).
-* **Constellations:** [d3-celestial](https://github.com) (`BSD-3-Clause`).
+* **Viewer:** [Aladin Lite](https://aladin.cds.unistra.fr) by CDS Strasbourg (`LGPL-3.0-or-later`).
+* **Ephemerides:** [Astronomy Engine](https://github.com/cosinekitty/astronomy)a by Don Cross (`MIT`).
+* **Constellations:** [d3-celestial](https://github.com/ofrohn/d3-celestial) (`BSD-3-Clause`).
 * **Planetary Textures:** Cropped surface maps via [Stellarium](https://stellarium.org) (USGS/Clementine, NASA MESSENGER, NASA JPL/David Seal, James Hastings-Trew, Björn Jónsson).
 * **Data & Archive Services:** CDS (SIMBAD, VizieR, HiPS2FITS), STScI MAST, IMCCE SkyBoT, CelesTrak, Fink, and ALeRCE.
 
