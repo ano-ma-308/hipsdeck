@@ -3810,7 +3810,7 @@ $('bsave').onclick = () => {
   $('blendcv').toBlob((b) => {
     if (!b) return msg('Could not make the PNG.');
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(b); a.download = 'blended-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.png';
+    a.href = URL.createObjectURL(b); a.download = 'hipsdeck-blended-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.png';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }, 'image/png');
@@ -4574,6 +4574,7 @@ $('vclear').onclick = () => { vizCats.forEach((c) => { if (c.removeAll) c.remove
 async function doSearch() {
   const q = $('coo').value.trim();
   if (!q) return;
+  if (window.PLN_ON && window.plnSearch && window.plnSearch(q)) return;
   const c = parseCoords(q);
   if (c) { aladin.gotoRaDec(c[0], c[1]); aladin.setFoV(0.2); msg('Went to ' + c[0].toFixed(5) + ' ' + c[1].toFixed(5)); return; }
   try {
@@ -4637,7 +4638,7 @@ async function saveShot() {
   const url = await shotUrl();
   const [ra, dec] = aladin.getRaDec();
   const a = document.createElement('a');
-  a.href = url; a.download = 'aladin_' + ra.toFixed(3) + '_' + dec.toFixed(3) + '.png';
+  a.href = url; a.download = 'hipsdeck_' + ra.toFixed(3) + '_' + dec.toFixed(3) + '.png';
   document.body.appendChild(a); a.click(); a.remove();
   msg('Screenshot saved as ' + a.download + ' (in your downloads folder).' + (Number($('rscale').value) > 1 && lastShotScale < Number($('rscale').value) ? ' Made at ' + lastShotScale.toFixed(1) + 'x, the most this window size and memory allow.' : ''));
 }
@@ -8720,7 +8721,7 @@ async function plnLoad(force) {
   try {
     const byU = new Map(SURVEYS.map((s) => [s.u.replace(/\/+$/, ''), s])); const have = new Set(byU.keys()); let n = 0, ok = 0, lastErr = '';
     const texts = await Promise.all(PLN_URLS.map(async (url) => { try { const r = await fetch(url, { signal: ac.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); ok++; return await r.text(); } catch (e) { lastErr = e && e.message || String(e); return ''; } }));
-    if (!ok) throw new Error(lastErr || 'no answer');
+    if (!ok) { await plnPadc().catch(() => {}); if (!SURVEYS.some((q) => q.body)) throw new Error((lastErr || 'no answer') + (PLN.padcErr ? '; PADC list: ' + PLN.padcErr : '')); }
     for (const txt of texts) {
       if (!/hips_service_url\s*=/.test(txt)) continue;
       for (const kv of parsePropertyRecords(txt)) {
@@ -8733,7 +8734,7 @@ async function plnLoad(force) {
         SURVEYS.push({ g: 'Planet: ' + body, n: kv.obs_title || kv.creator_did || u, u, w: null, id: String(kv.creator_did || '').replace(/^ivo:\/\//, ''), body }); n++;
       }
     }
-    PLN.loaded = SURVEYS.some((q) => q.body); n = SURVEYS.filter((q) => q.body).length; $('plninfo').textContent = n ? 'Loaded ' + n + ' planetary maps.' : 'CDS answered but listed no planetary maps this time. Press Reload list to try again.';
+    await plnPadc().catch(() => {}); PLN.loaded = SURVEYS.some((q) => q.body); n = SURVEYS.filter((q) => q.body).length; $('plninfo').textContent = n ? 'Loaded ' + n + ' planetary maps.' : 'CDS answered but listed no planetary maps this time. Press Reload list to try again.';
   } catch (e) { $('plninfo').textContent = 'Could not load planetary maps: ' + (e && e.name === 'AbortError' ? 'no answer within 40 seconds' : (e && e.message || e)) + '. Press Reload list to try again.'; }
   finally { clearTimeout(tm); PLN.loading = false; }
   plnFill(); renderList();
@@ -9082,7 +9083,7 @@ async function expRun() {
     }
     expProg(0.9, 'Encoding ' + fmt.toUpperCase() + ' …'); await expTick();
     const { blob, ext } = await encodeCanvas(cv, fmt, q, (f) => expProg(0.9 + f * 0.1, 'Writing ' + fmt.toUpperCase() + ' … ' + Math.round(f * 100) + '%'));
-    saveBlob(blob, 'hyperaladin-' + P.W + 'x' + P.H + '-' + stamp() + '.' + ext);
+    saveBlob(blob, 'hipsdeck-' + P.W + 'x' + P.H + '-' + stamp() + '.' + ext);
     expProg(1, 'Saved ' + P.W + ' × ' + P.H + ' ' + ext.toUpperCase() + ' (' + (blob.size / 1048576).toFixed(1) + ' MB).'); msg('Export saved: ' + P.W + ' × ' + P.H + ' px as ' + ext.toUpperCase() + ', ' + (blob.size / 1048576).toFixed(1) + ' MB.');
   } catch (err) {
     const c = err && err.message === 'cancelled'; expProg(0, c ? 'Cancelled.' : 'Failed: ' + (err && err.message || err)); msg(c ? 'Export cancelled.' : 'Export failed: ' + (err && err.message || err));
@@ -9491,7 +9492,7 @@ async function g4Go() {
   const [ra, dec] = aladin.getRaDec(), rad = Math.max(0.2, Math.min(30, Number($('g4rad').value) || 2)) / 60, mag = Number($('g4mag').value) || 18, top = Math.max(10, Math.min(2000, Number($('g4max').value) || 200));
   $('g4go').disabled = true; $('g4info').textContent = 'Asking the Gaia archive …';
   try {
-    const q = 'SELECT TOP ' + top + " source_id,ra,dec,parallax,parallax_error,pmra,pmdec,phot_g_mean_mag,bp_rp,ruwe,distance_gspphot FROM gaiadr4.gaia_source WHERE 1=CONTAINS(POINT('ICRS',ra,dec),CIRCLE('ICRS'," + ra.toFixed(6) + ',' + dec.toFixed(6) + ',' + rad.toFixed(5) + ')) AND phot_g_mean_mag<' + mag + ' ORDER BY phot_g_mean_mag ASC';
+    const q = 'SELECT TOP ' + top + " " + G4REL().cols + " FROM " + G4REL().tab + " WHERE 1=CONTAINS(POINT('ICRS',ra,dec),CIRCLE('ICRS'," + ra.toFixed(6) + ',' + dec.toFixed(6) + ',' + rad.toFixed(5) + ')) AND phot_g_mean_mag<' + mag + ' ORDER BY phot_g_mean_mag ASC';
     const rows = await g4Tap(q);
     rows.forEach((s) => { s.ra = Number(s.ra); s.dec = Number(s.dec); s.sep = angSepDeg([s.ra, s.dec], [ra, dec]) * 3600; });
     rows.sort((a, b) => a.sep - b.sep); G4.rows = rows; G4.sel = null; G4.ver++; XOV.poke();
@@ -9505,7 +9506,7 @@ function g4List() {
   for (const s of G4.rows.slice(0, 80)) {
     const el = document.createElement('div'); el.className = 'mrow'; el._s = s;
     const dd = g4Dist(s); el.textContent = 'G ' + g4n(s.phot_g_mean_mag, 2) + ' · ' + (dd ? Math.round(dd.d).toLocaleString('en') + ' pc' : 'no parallax') + ' · ' + s.sep.toFixed(1) + '″';
-    const sm = document.createElement('small'); sm.textContent = 'Gaia DR4 ' + s.source_id; el.appendChild(sm);
+    const sm = document.createElement('small'); sm.textContent = 'Gaia ' + G4REL().label + ' ' + s.source_id; el.appendChild(sm);
     el.onclick = () => g4Select(s); box.appendChild(el);
   }
 }
@@ -9515,7 +9516,7 @@ async function g4Select(s) {
   try { aladin.gotoRaDec(s.ra, s.dec); } catch (e) { /* ignore */ }
   const dd = g4Dist(s), card = $('g4card'); card.hidden = false; card.textContent = '';
   const add = (k, v) => { const r = document.createElement('div'); r.className = 'kv'; const a = document.createElement('span'); a.textContent = k; const b = document.createElement('b'); b.textContent = v; r.append(a, b); card.appendChild(r); return b; };
-  const t = document.createElement('div'); t.className = 'mst'; t.textContent = 'Gaia DR4 ' + s.source_id; card.appendChild(t);
+  const t = document.createElement('div'); t.className = 'mst'; t.textContent = 'Gaia ' + G4REL().label + ' ' + s.source_id; card.appendChild(t);
   add('Distance', dd ? Math.round(dd.d).toLocaleString('en') + ' pc' + (dd.lo ? '  (−' + Math.round(dd.d - dd.lo) + ' / +' + Math.round(dd.hi - dd.d) + ')' : '') + '  ≈ ' + Math.round(dd.d * 3.26156).toLocaleString('en') + ' ly' : 'no usable parallax');
   add('Parallax', g4n(s.parallax, 4) + ' ± ' + g4n(s.parallax_error, 4) + ' mas'); add('Zero-point', g4n(dd ? dd.zp : $('g4zp').value, 4) + ' mas');
   add('RUWE', g4n(s.ruwe, 2) + (Number(s.ruwe) > 1.4 ? '  (poor single-star fit)' : '')); add('G mag · BP−RP', g4n(s.phot_g_mean_mag, 3) + ' · ' + g4n(s.bp_rp, 3));
@@ -9527,7 +9528,7 @@ async function g4Select(s) {
   acts.appendChild(sc); card.appendChild(acts);
   const sid = String(s.source_id).replace(/\D/g, '');
   const sub = async (sql) => { try { return (await g4Tap(sql))[0] || null; } catch (e) { return null; } };
-  const [ap, fl] = await Promise.all([sub('SELECT teff_gspphot,logg_gspphot FROM gaiadr4.ap_xp WHERE source_id=' + sid), sub('SELECT radius_flame,lum_flame,mass_flame,age_flame FROM gaiadr4.astrophysical_parameters WHERE source_id=' + sid)]);
+  const [ap, fl] = await Promise.all([G4REL().ap ? sub(G4REL().ap + sid) : null, G4REL().fl ? sub(G4REL().fl + sid) : null]);
   if (G4.sel !== s) return;
   const teff = ap && Number.isFinite(Number(ap.teff_gspphot)) ? Math.round(ap.teff_gspphot) + ' K' : '—';
   tb.textContent = teff + ' / ' + (fl ? [g4n(fl.radius_flame, 2) + ' R☉', g4n(fl.lum_flame, 2) + ' L☉', g4n(fl.mass_flame, 2) + ' M☉', g4n(fl.age_flame, 2) + ' Gyr'].join(' / ') : 'no FLAME values');
@@ -9574,7 +9575,7 @@ function pxiInit() {
 // ---------- survey provider / wavelength filters ----------
 function svProv(s) { const u = String(s.u || ''); if (!/^https?:/i.test(u)) return 'CDS'; const h = (u.match(/^https?:\/\/([^/]+)/i) || [])[1] || ''; if (/esac\.esa|esdc/i.test(h)) return 'ESASky (ESA)'; if (/china-vo/i.test(h)) return 'China-VO'; if (/irsa|ipac/i.test(h)) return 'NASA IRSA'; if (/stpubdata|mast|stsci/i.test(h)) return 'NASA MAST'; if (/\bias\b|irap|cade/i.test(h)) return 'IAS / IRAP'; if (/cds|unistra|alasky/i.test(h)) return 'CDS'; return h.replace(/^www\./, ''); }
 var SVF = { prov: '', band: '' };
-function svPass(s) { const f = SVF || {}; return (!f.prov || svProv(s) === f.prov) && (!f.band || bandOf(s.w).name === f.band); }
+function svPass(s) { const f = SVF || {}; return (!f.prov || svProv(s) === f.prov) && (!f.band || bandOf(s.w).name === f.band) && (!f.cov || svCov(s)) && (!f.bre || f.bre.test(bandOf(s.w).name)); }
 function svFillFilters() {
   const live = SURVEYS.filter((s) => !!s.body === !!window.PLN_ON), pc = {}, bc = {};
   live.forEach((s) => { const p = svProv(s), b = bandOf(s.w).name; pc[p] = (pc[p] || 0) + 1; bc[b] = (bc[b] || 0) + 1; });
@@ -9614,7 +9615,7 @@ function bgApply(hex) { try { aladin.setBackgroundColor(hex); } catch (e) { /* o
 (function toolsLayout() {
   const pane = $('pane-tools'), secs = [...pane.querySelectorAll(':scope > details.sec')];
   const GROUPS = [
-    ['Find & identify', /^(SIMBAD|VizieR|Gaia DR4|Constellations|Coordinate grids)/i],
+    ['Find & identify', /^(SIMBAD|VizieR|Gaia|Constellations|Coordinate grids)/i],
     ['Measure & compare', /^(Measure|Physical size|Compare angular|Pixel inspector|Blink)/i],
     ['Archives & data', /^(MAST|FITS cutout|Local FITS|ESASky)/i],
     ['Cubes & image look', /^(3D cube|Colour maker|Pixel smoothing|Magic lens)/i],
@@ -9699,16 +9700,24 @@ const PRESETS = [
   ['Milky Way, Gaia', 'Gaia DR3 star counts as colour.', [[/GAIA.*DR3.?RGB|Gaia.*RGB/i, {}]]],
   ['Euclid over DSS', 'Euclid DR1 colour where it exists.', [[/DSS2.*colou?r/i, {}], [/Euclid DR1 Colou?r Wide/i, {}]]],
   ['Whole spectrum', 'Radio, far-IR, mid-IR, optical and UV blended together.', [[/Haslam/i, { cm: 'c_ff3030', op: 0.9 }], [/IRIS.*colou?r/i, { bl: 'screen', op: 0.8 }], [/all?WISE.*colou?r/i, { bl: 'screen', op: 0.7 }], [/DSS2.*colou?r/i, { bl: 'screen', op: 0.8 }], [/GALEX.*colou?r/i, { bl: 'screen', op: 0.7 }]]],
+  ['Mars: CTX in colour', 'MRO CTX gives the fine detail, a colour map of Mars gives the colour (blended with Luminosity). Needs the Mars maps from the Planets tab.', [[[/Tianwen|MoRIC/i, /Viking.*MDIM.*colou?r/i, /THEMIS.*colou?r/i, /MOLA.*colou?r/i], {}], [/CTX/i, { bl: 'luminosity' }]], { body: 'mars' }],
 ];
 function prRank(s) { const u = String(s.u || ''); return /cds\.unistra|alasky/i.test(u) ? 0 : /esac\.esa|esdc/i.test(u) ? 1 : /stpubdata|mast/i.test(u) ? 2 : /china-vo/i.test(u) ? 4 : 3; }
-function prFind(re) { const c = SURVEYS.filter((s) => !s.body && re.test(s.n)); c.sort((a, b) => prRank(a) - prRank(b)); return c[0] || null; }
+function prFind(re, pl) { for (const r of [].concat(re)) { const c = SURVEYS.filter((s) => (pl ? !!s.body : !s.body) && r.test(s.n)); c.sort((a, b) => prRank(a) - prRank(b)); if (c[0]) return c[0]; } return null; }
 function prResolve(p) {
-  const L = [], miss = [];
-  for (const [re, o] of p[2]) { const s = prFind(re); if (!s) { miss.push(String(re).replace(/^\/|\/i?$/g, '').split('|')[0]); continue; } L.push(Object.assign({ k: surveyKey(s.u) }, o)); }
+  const L = [], miss = [], pl = !!p[3];
+  for (const [re, o] of p[2]) { const s = prFind(re, pl); if (!s) { miss.push(String([].concat(re)[0]).replace(/^\/|\/i?$/g, '').split('|')[0]); continue; } L.push(Object.assign({ k: surveyKey(s.u) }, o)); }
   return { L, miss };
 }
-function prApply(i) {
-  const p = PRESETS[i]; if (!p) return; const r = prResolve(p);
+async function prApply(i) {
+  const p = PRESETS[i]; if (!p) return;
+  if (p[3]) { // planetary preset: switch to planetary mode, wait for the map list
+    if (!PLN.on) plnSet(true);
+    for (let t = 0; t < 80 && !(PLN.loaded && plnIdxOf(p[3].body)); t++) await new Promise((r) => setTimeout(r, 250));
+    if (!plnIdxOf(p[3].body)) return msg('The planetary map list has no maps of ' + plnCap(p[3].body) + ' yet. Open the Planets tab and press Reload list.');
+    if (PLN.body !== p[3].body) plnGoBody(p[3].body);
+  }
+  const r = prResolve(p);
   if (!r.L.length) return msg('None of the surveys for "' + p[0] + '" are in your survey list yet.');
   const st = cleanStack({ L: r.L }); if (!st) return msg('That preset could not be built.');
   applyStack(st); msg('Loaded preset "' + p[0] + '" (' + r.L.length + ' layer' + (r.L.length > 1 ? 's' : '') + ')' + (r.miss.length ? '. Not found in your list: ' + r.miss.join(', ') : '.'));
@@ -9943,7 +9952,7 @@ XOV.add({ name: 'camera framing', z: 7, active: () => !!(FR.plan && FR.plan.pane
     '<div class="frg" style="margin-top:6px"><label>Mosaic columns<input id="frcol" type="text" value="1"></label><label>Mosaic rows<input id="frrow" type="text" value="1"></label><label>Overlap (%)<input id="frov" type="text" value="20"></label><label class="inl" style="flex-direction:row;align-items:center;align-self:end"><input id="frsnake" type="checkbox" checked> snake order</label></div>' +
     '<div class="r2" style="margin-top:6px"><label class="inl"><input id="frshow" type="checkbox" checked> draw on sky</label><label class="inl"><input id="frnum" type="checkbox" checked> numbers</label></div>' +
     '<div class="r2"><button id="frcover" title="Pick columns and rows so the panels cover what you see now">Cover current view</button><button id="frfit">Fit view to frame</button></div>' +
-    '<div class="r2"><button id="frcp">Copy summary</button><button id="frcpp">Copy panels (CSV)</button></div>' +
+    '<div class="r2"><button id="frcp">Copy summary</button><button id="frcpp">Copy panels (CSV)</button><button id="frclr" title="Remove the frame from the sky">Clear</button></div>' +
     '<div class="dim">Rotation is the position angle of the camera&#39;s up direction, measured from north towards east, as plate solvers report it. Presets are approximate catalogue values; check your own gear.</div>');
   const sv = frLoad(), ids = ['frf', 'fra', 'frm', 'frpw', 'frph', 'frum', 'frbin', 'frpa', 'frov', 'frcol', 'frrow'];
   if (sv.frf) { ['frsc', 'frcam', ...ids].forEach((k) => { if (sv[k] !== undefined) $(k).value = sv[k]; }); if (sv.snake !== undefined) $('frsnake').checked = sv.snake; }
@@ -9956,10 +9965,10 @@ XOV.add({ name: 'camera framing', z: 7, active: () => !!(FR.plan && FR.plan.pane
   let down = null; const ad = $('aladin-lite-div');
   ad.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; }, true);
   ad.addEventListener('pointerup', (e) => { if (!FR.pick || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return; const r = ad.getBoundingClientRect(); try { const w = aladin.pix2world(e.clientX - r.left, e.clientY - r.top); if (w) { frSetPos(w[0], w[1]); FR.pick = false; $('frpick').classList.remove('on'); } } catch (x) { /* ignore */ } }, true);
+  $('frclr').onclick = () => { FR.ra = NaN; FR.dec = NaN; $('frpos').value = ''; FR.pick = false; $('frpick').classList.remove('on'); frUpdate(); msg('Frame cleared. Press View centre or Pick to place it again.'); };
   $('frcover').onclick = frCover; $('frfit').onclick = frFit;
   $('frcp').onclick = () => cpq(frSummary(), 'the framing summary'); $('frcpp').onclick = () => cpq(frCsv(), 'the panel list');
-  setTimeout(() => { try { const [ra, dec] = aladin.getRaDec(); if (!Number.isFinite(FR.ra)) frSetPos(ra, dec); else frUpdate(); } catch (e) { frUpdate(); } }, 800);
-  frUpdate();
+    frUpdate();
 })();
 
 // ---------- transient alerts: ALeRCE + Fink ----------
@@ -10070,6 +10079,372 @@ addIn('Archives', 'spbox', 'SAMP bridge (TOPCAT, Aladin Desktop)',
   '<div class="r2"><button id="spcon" style="flex:1"></button></div><div id="spst" class="dim"></div><div class="r2"><button id="spsend" style="flex:1">Send view centre to other apps</button><button id="spclr">Clear table</button></div><pre id="spout" class="dim" style="white-space:pre-wrap;margin:4px 0 0;font-size:11px;max-height:110px;overflow:auto"></pre>' +
   '<div class="dim">Lets TOPCAT, Aladin Desktop and similar programs point this sky somewhere, send it a FITS image or send it a table of positions. It talks to a hub on your own computer through the SAMP web profile, so the hub must be running and will ask you to allow this page. Browsers on iPad and iPhone and some secure pages block that connection.</div>');
 $('spcon').onclick = spConnect; $('spsend').onclick = spSend; $('spclr').onclick = () => { SP.tab = []; SP.ver++; XOV.poke(); }; spUi();
+
+// ===== EXTRAS 14 (post 1.0): Gaia releases, NED, clear buttons, survey coverage filter =====
+const G4RELS = {
+  dr4: { label: 'DR4', tab: 'gaiadr4.gaia_source', cols: 'source_id,ra,dec,parallax,parallax_error,pmra,pmdec,phot_g_mean_mag,bp_rp,ruwe,distance_gspphot', ap: 'SELECT teff_gspphot,logg_gspphot FROM gaiadr4.ap_xp WHERE source_id=', fl: 'SELECT radius_flame,lum_flame,mass_flame,age_flame FROM gaiadr4.astrophysical_parameters WHERE source_id=' },
+  dr3: { label: 'DR3', tab: 'gaiadr3.gaia_source', cols: 'source_id,ra,dec,parallax,parallax_error,pmra,pmdec,phot_g_mean_mag,bp_rp,ruwe,distance_gspphot', ap: 'SELECT teff_gspphot,logg_gspphot FROM gaiadr3.gaia_source WHERE source_id=', fl: 'SELECT radius_flame,lum_flame,mass_flame,age_flame FROM gaiadr3.astrophysical_parameters WHERE source_id=' },
+  edr3: { label: 'EDR3', tab: 'gaiaedr3.gaia_source', cols: 'source_id,ra,dec,parallax,parallax_error,pmra,pmdec,phot_g_mean_mag,bp_rp,ruwe' },
+  dr2: { label: 'DR2', tab: 'gaiadr2.gaia_source', cols: 'source_id,ra,dec,parallax,parallax_error,pmra,pmdec,phot_g_mean_mag,bp_rp', ap: 'SELECT teff_val AS teff_gspphot FROM gaiadr2.gaia_source WHERE source_id=', fl: 'SELECT radius_val AS radius_flame,lum_val AS lum_flame FROM gaiadr2.gaia_source WHERE source_id=' },
+  dr1: { label: 'DR1', tab: 'gaiadr1.gaia_source', cols: 'source_id,ra,dec,parallax,parallax_error,pmra,pmdec,phot_g_mean_mag' },
+};
+function G4REL() { const e = $('g4rel'); return G4RELS[e ? e.value : 'dr4'] || G4RELS.dr4; }
+(function g4Extra() {
+  const b = $('g4box'); if (!b) return; b.querySelector('summary').textContent = 'Gaia stars';
+  const row = document.createElement('div'); row.className = 'r2';
+  row.innerHTML = '<label class="inl" style="flex:1">Release <select id="g4rel"><option value="dr4">DR4 (default)</option><option value="dr3">DR3</option><option value="edr3">EDR3</option><option value="dr2">DR2</option><option value="dr1">DR1</option></select></label><button id="g4clr" title="Remove the stars from the sky">Clear</button>';
+  b.querySelector('.body').prepend(row);
+  $('g4clr').onclick = () => { G4.rows = []; G4.sel = null; G4.ver++; XOV.poke(); $('g4list').textContent = ''; $('g4card').hidden = true; $('g4info').textContent = 'Cleared.'; };
+  $('g4rel').onchange = () => { $('g4info').textContent = 'Release changed; press Query view centre. Older releases have fewer columns (DR2 has no RUWE, DR1 no colour).'; };
+})();
+
+// ---------- NED ----------
+const NED = { rows: [], sel: null, ver: 0 };
+const NED_TAP = 'https://ned.ipac.caltech.edu/tap/sync';
+const NED_TYPES = { '': 'All types', G: 'Galaxies', 'GGroup,GClstr,GPair,GTrpl': 'Groups and clusters', 'QSO,AGN': 'Quasars and AGN', RadioS: 'Radio sources', IrS: 'Infrared sources', XrayS: 'X-ray sources', SN: 'Supernovae', UvES: 'UV sources' };
+const NED_COL = { G: '#ffb347', GGroup: '#ff7a7a', GClstr: '#ff7a7a', GPair: '#ffb347', GTrpl: '#ffb347', QSO: '#6bd6ff', AGN: '#6bd6ff', RadioS: '#ff6bd6', IrS: '#ff9966', XrayS: '#a58bff', SN: '#fff36b', UvES: '#7dffb0' };
+function nedCsv(t) {
+  const rows = []; let cur = [], f = '', q = false;
+  for (let i = 0; i < t.length; i++) { const c = t[i]; if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; } else if (c === '"') q = true; else if (c === ',') { cur.push(f); f = ''; } else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; cur.push(f); f = ''; if (cur.length > 1 || cur[0]) rows.push(cur); cur = []; } else f += c; }
+  if (f || cur.length) { cur.push(f); rows.push(cur); }
+  const h = (rows.shift() || []).map((x) => x.trim().toLowerCase()); return rows.map((r) => { const o = {}; h.forEach((k, i) => { o[k] = r[i]; }); return o; });
+}
+function nedDist(z) { // flat LCDM, H0 70, Om 0.3 -> Mpc
+  if (!(z > 0)) return null; const n = 400, h = z / n, E = (x) => 1 / Math.sqrt(0.3 * Math.pow(1 + x, 3) + 0.7); let sm = E(0) + E(z);
+  for (let i = 1; i < n; i++) sm += E(i * h) * (i % 2 ? 4 : 2); const dc = (299792.458 / 70) * sm * h / 3; return { dc, dl: dc * (1 + z), da: dc / (1 + z) };
+}
+async function nedGo() {
+  const [ra, dec] = aladin.getRaDec(), rad = Math.max(0.1, Math.min(60, Number($('nedrad').value) || 3)) / 60, top = Math.max(10, Math.min(1000, Number($('nedmax').value) || 300)), ty = $('nedtype').value;
+  const cond = ty ? ' AND pretype IN (' + ty.split(',').map((x) => "'" + x + "'").join(',') + ')' : '';
+  const q = 'SELECT TOP ' + top + " prefname,ra,dec,pretype,z FROM objdir WHERE CONTAINS(POINT('ICRS',ra,dec),CIRCLE('ICRS'," + ra.toFixed(6) + ',' + dec.toFixed(6) + ',' + rad.toFixed(5) + '))=1' + cond;
+  $('nedgo').disabled = true; $('nedinfo').textContent = 'Asking NED …';
+  try {
+    const r = await fetch(NED_TAP, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ REQUEST: 'doQuery', LANG: 'ADQL', FORMAT: 'csv', QUERY: q }) });
+    const t = await r.text(); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + t.replace(/<[^>]+>/g, ' ').trim().slice(0, 120));
+    const rows = nedCsv(t).map((o) => ({ name: o.prefname, ra: Number(o.ra), dec: Number(o.dec), type: (o.pretype || '').trim(), z: o.z === '' || o.z === undefined ? NaN : Number(o.z) })).filter((o) => Number.isFinite(o.ra) && Number.isFinite(o.dec));
+    rows.forEach((o) => { o.sep = angSepDeg([o.ra, o.dec], [ra, dec]) * 3600; }); rows.sort((a, b) => a.sep - b.sep);
+    NED.rows = rows; NED.sel = null; NED.ver++; XOV.poke(); $('nedinfo').textContent = rows.length + ' objects within ' + (rad * 60).toFixed(1) + '′, nearest first' + (rows.length >= top ? ' (limit reached)' : '') + '.'; nedList();
+  } catch (e) { $('nedinfo').textContent = 'NED query failed: ' + (e && e.message || e) + '. If this says "Failed to fetch", NED is not allowing requests from this page.'; }
+  $('nedgo').disabled = false;
+}
+function nedList() {
+  const box = $('nedlist'); box.textContent = '';
+  for (const o of NED.rows.slice(0, 100)) { const el = document.createElement('div'); el.className = 'mrow'; el._o = o; el.textContent = o.name; const sm = document.createElement('small'); sm.textContent = [o.type, Number.isFinite(o.z) ? 'z ' + o.z.toFixed(o.z < 0.01 ? 5 : 3) : '', o.sep.toFixed(0) + '″'].filter(Boolean).join(' · '); el.appendChild(sm); el.onclick = () => nedSelect(o); box.appendChild(el); }
+}
+function nedSelect(o) {
+  NED.sel = o; NED.ver++; XOV.poke(); document.querySelectorAll('#nedlist .mrow').forEach((e) => e.classList.toggle('sel', e._o === o)); try { aladin.gotoRaDec(o.ra, o.dec); } catch (e) { /* ignore */ }
+  const card = $('nedcard'); card.hidden = false; card.textContent = ''; const t = document.createElement('div'); t.className = 'mst'; t.textContent = o.name; card.appendChild(t);
+  const add = (k, v) => { const r = document.createElement('div'); r.className = 'kv'; const a = document.createElement('span'); a.textContent = k; const b = document.createElement('b'); b.textContent = v; r.append(a, b); card.appendChild(r); };
+  add('Type', o.type || '—'); add('Position', plainCoords(o.ra, o.dec)); const d = nedDist(o.z);
+  if (d) { add('Redshift', o.z.toFixed(o.z < 0.01 ? 5 : 4)); add('Distance (from z)', Math.round(d.dl).toLocaleString('en') + ' Mpc luminosity · ' + Math.round(d.da).toLocaleString('en') + ' Mpc angular'); if (o.z < 0.01) { const w = document.createElement('div'); w.className = 'dim'; w.textContent = 'Very nearby: the galaxy\'s own motion makes a redshift distance unreliable. Prefer a direct distance.'; card.appendChild(w); } } else add('Redshift', 'none listed');
+  const acts = document.createElement('div'); acts.className = 'macts';
+  const sc = document.createElement('button'); sc.textContent = '→ Scale'; sc.disabled = !d; sc.title = 'Send the angular-diameter distance to the size estimator';
+  sc.onclick = () => { $('szd').value = String(Math.round(d.da * 100) / 100); $('szdu').value = 'Mpc'; const b = $('szbox'); if (b) b.open = true; const g = b && b.closest('details.grp'); if (g) g.open = true; $('tab-tools').click(); szCalc(); msg('Distance sent to the size estimator (' + Math.round(d.da) + ' Mpc).'); };
+  const a = document.createElement('a'); a.textContent = 'Open in NED'; a.target = '_blank'; a.rel = 'noopener'; a.href = 'https://ned.ipac.caltech.edu/byname?objname=' + encodeURIComponent(o.name); acts.append(sc, a); card.appendChild(acts);
+}
+async function nedResolve(nm) {
+  const errs = [];
+  // 1. CDS Sesame with the NED resolver (plain GET, allowed from web pages)
+  try {
+    const r = await fetch('https://cds.unistra.fr/cgi-bin/nph-sesame/-oI/N?' + encodeURIComponent(nm)); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const t = await r.text(), m = t.match(/%J\s+([-+]?\d+(?:\.\d+)?)\s+([-+]?\d+(?:\.\d+)?)/); if (m) return { ra: Number(m[1]), dec: Number(m[2]), name: (t.match(/%I\.0\s+(.+)/) || [])[1] || nm };
+    errs.push('Sesame: no match');
+  } catch (e) { errs.push('Sesame: ' + (e && e.message || e)); }
+  // 2. NED's own TAP, exact name
+  try {
+    const clean = nm.replace(/'/g, "''"), q = "SELECT TOP 1 prefname,ra,dec FROM objdir WHERE prefname = '" + clean + "'";
+    const r = await fetch(NED_TAP, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ REQUEST: 'doQuery', LANG: 'ADQL', FORMAT: 'csv', QUERY: q }) }); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const row = nedCsv(await r.text())[0]; if (row && Number.isFinite(Number(row.ra))) return { ra: Number(row.ra), dec: Number(row.dec), name: row.prefname };
+    errs.push('NED TAP: no exact match');
+  } catch (e) { errs.push('NED TAP: ' + (e && e.message || e)); }
+  // 3. NED's lookup service
+  try {
+    const r = await fetch('https://ned.ipac.caltech.edu/srs/ObjectLookup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: { v: nm } }) }); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json(), pos = j && j.Preferred && j.Preferred.Position; if (pos && Number.isFinite(Number(pos.RA))) return { ra: Number(pos.RA), dec: Number(pos.Dec), name: j.Preferred.Name || nm };
+    errs.push('NED lookup: unknown name');
+  } catch (e) { errs.push('NED lookup: ' + (e && e.message || e)); }
+  throw new Error(errs.join('; '));
+}
+async function nedFind() {
+  const nm = $('nedname').value.trim(); if (!nm) return; $('nedinfo').textContent = 'Looking up ' + nm + ' …';
+  try { const r = await nedResolve(nm); aladin.gotoRaDec(r.ra, r.dec); aladin.setFoV(0.1); $('nedinfo').textContent = r.name + ' found. Press "Objects in view" to list its neighbours.'; }
+  catch (e) { $('nedinfo').textContent = 'Name lookup failed (' + (e && e.message || e) + '). "Failed to fetch" means the server did not allow this page to ask.'; }
+}
+XOV.add({ name: 'NED objects', z: 6, active: () => NED.rows.length > 0, sig: () => NED.ver, draw(ctx) { for (const o of NED.rows) { const p = xProj(o.ra, o.dec); if (!p) continue; const s = o === NED.sel; ctx.beginPath(); ctx.arc(p[0], p[1], s ? 11 : 6, 0, 6.3); ctx.lineWidth = s ? 2.6 : 1.4; ctx.strokeStyle = s ? '#fff' : (NED_COL[o.type] || '#cfd6e6'); ctx.stroke(); if (s) xText(ctx, o.name, p[0], p[1] - 18, 12, '#fff'); } } });
+addIn('Find', 'nedbox', 'NED objects',
+  '<div class="r2"><input id="nedname" type="text" placeholder="NGC 1365, 3C 273 …" style="flex:1"><button id="nedfind">Find</button></div>' +
+  '<div class="r2"><label class="inl">Radius <input id="nedrad" type="text" value="3" style="width:40px"> arcmin</label><label class="inl">Max <input id="nedmax" type="text" value="300" style="width:44px"></label><select id="nedtype" style="flex:1">' + Object.entries(NED_TYPES).map(([k, v]) => '<option value="' + k + '">' + v + '</option>').join('') + '</select></div>' +
+  '<div class="r2"><button id="nedgo" style="flex:1">Objects in view</button><button id="nedclr">Clear</button></div><div id="nedinfo" class="dim"></div><div id="nedcard" class="card2" hidden></div><div id="nedlist"></div>' +
+  '<div class="dim">NASA/IPAC Extragalactic Database: galaxies, groups, quasars, radio and X-ray sources with redshifts. Distances use a simple flat cosmology (H0 70, Ωm 0.3) and are rough.</div>');
+$('nedgo').onclick = nedGo; $('nedfind').onclick = nedFind; $('nedclr').onclick = () => { NED.rows = []; NED.sel = null; NED.ver++; XOV.poke(); $('nedlist').textContent = ''; $('nedcard').hidden = true; $('nedinfo').textContent = 'Cleared.'; };
+['nedname', 'nedrad', 'nedmax'].forEach((k) => { $(k).onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') (k === 'nedname' ? nedFind : nedGo)(); }; });
+
+// ---------- survey coverage filter ----------
+const MOC_Q = 'https://alasky.cds.unistra.fr/MocServer/query?';
+const SVC = { known: null, over: null, mode: '' };
+function covKey(u) { u = String(u || '').trim().toLowerCase().replace(/\/+$/, ''); const m = u.match(/^https?:\/\/([^/]+)(\/.*)?$/); if (!m) return u; return (/alasky|cds\.unistra|u-strasbg/.test(m[1]) ? 'cds' : m[1]) + (m[2] || ''); }
+function svCov(s) { if (!SVC.over) return true; const k = covKey(s.u); if (SVC.over.has(k)) return true; if (SVC.known && SVC.known.has(k)) return false; return $('svunk').checked; }
+async function covFetch(extra) { const r = await fetch(MOC_Q + new URLSearchParams(Object.assign({ hips_service_url: '*', fmt: 'ascii', get: 'record', fields: 'ID,hips_service_url' }, extra)).toString()); if (!r.ok) throw new Error('HTTP ' + r.status); const set = new Set(); for (const kv of parsePropertyRecords(await r.text())) if (kv.hips_service_url) set.add(covKey(kv.hips_service_url)); return set; }
+async function covApply() {
+  const mode = $('svcov').value, info = $('svcovinfo'); SVC.mode = mode;
+  if (!mode) { SVC.over = null; SVF.cov = false; info.textContent = ''; renderList(); return; }
+  info.textContent = 'Asking CDS which surveys cover this area …';
+  try {
+    const [ra, dec] = aladin.getRaDec(), fov = aladin.getFov()[0], sr = mode === 'pt' ? 0.0003 : Math.max(0.0005, Math.min(90, fov / 2));
+    const [over, known] = await Promise.all([covFetch({ RA: ra.toFixed(5), DEC: dec.toFixed(5), SR: String(sr) }), SVC.known ? Promise.resolve(SVC.known) : covFetch({})]);
+    SVC.known = known; SVC.over = over; SVF.cov = true; renderList();
+    info.textContent = over.size + ' registered surveys overlap ' + (mode === 'pt' ? 'the view centre' : 'the view (radius ' + sr.toFixed(2) + '°)') + '. Surveys from other servers are marked unchecked.';
+  } catch (e) { SVC.over = null; SVF.cov = false; info.textContent = 'Could not get coverage from CDS: ' + (e && e.message || e); renderList(); }
+}
+(function covUi() {
+  const row = document.createElement('div'); row.className = 'r2';
+  row.innerHTML = '<select id="svcov" style="flex:1"><option value="">Coverage: anywhere</option><option value="view">Covers the current view</option><option value="pt">Covers the view centre</option></select><button id="svcovgo" title="Check again for the current view">&#8635;</button>';
+  const row2 = document.createElement('div'); row2.innerHTML = '<label class="inl"><input id="svunk" type="checkbox" checked> keep surveys with unknown coverage</label><div id="svcovinfo" class="dim"></div>';
+  const anchor = $('svprov').parentNode; anchor.after(row); row.after(row2);
+  $('svcov').onchange = covApply; $('svcovgo').onclick = () => { if ($('svcov').value) covApply(); else msg('Choose a coverage option first.'); }; $('svunk').onchange = () => { renderList(); };
+})();
+
+// ===== EXTRAS 15 (UI 2): rail + floating translucent panel, Help, planets (PADC, lat/lon, km), VO registry, RGB fold =====
+// ---------- planets: more bodies, PADC list, lat/lon search, distances in km ----------
+Object.assign(PLN_R, { sun: 695700, jupiter: 69911, saturn: 58232, uranus: 25362, neptune: 24622, ariel: 578.9, miranda: 235.8, oberon: 761.4, titania: 788.4, umbriel: 584.7 });
+['sun', 'jupiter', 'saturn', 'uranus', 'neptune', 'ariel', 'miranda', 'oberon', 'titania', 'umbriel'].forEach((b) => { if (!PLN_NAMES.includes(b)) PLN_NAMES.push(b); if (!PLN_ORDER.includes(b)) PLN_ORDER.push(b); });
+const PADC = 'https://padc-web.obspm.fr/planeto/hips/';
+function padcEntry(dir) {
+  const m = dir.match(/^([A-Za-z0-9-]+)_P_(.+)$/); if (!m) return null; const rest = m[2];
+  if (/^VOXASTRO$/i.test(m[1]) || /(^|_)Pan-/.test(rest)) return null;
+  let body = /^omega/i.test(rest) ? 'mars' : (plnNameIn(rest.split('_')[0]) || plnNameIn(rest)); if (!body || /[-\s]/.test(body)) return null;
+  const tail = rest.replace(/^[A-Za-z]+_/, ''), title = plnCap(body) + ' ' + (/^omega/i.test(rest) ? 'OMEGA ' + rest.replace(/^omega_/i, '') : tail).replace(/_/g, ' ');
+  return { body, title, id: m[1] + '/P/' + rest.replace('_', '/'), dir };
+}
+async function plnPadc() {
+  if (PLN.padcDone) return; let dirs = [], err = '';
+  try { const r = await fetch(PADC + 'hips.txt'); if (!r.ok) throw new Error('HTTP ' + r.status); const t = await r.text();
+    if (/hips_service_url\s*=/.test(t)) dirs = parsePropertyRecords(t).map((kv) => String(kv.hips_service_url || '').replace(/\/+$/, '').split('/').pop());
+    else dirs = (t.match(/https?:\/\/\S+/g) || t.split(/\s+/)).map((x) => x.replace(/\/+$/, '').split('/').pop()).filter((x) => /_P_/.test(x));
+  } catch (e) { err = e && e.message || String(e); }
+  if (!dirs.length) { try { const r = await fetch(PADC); if (!r.ok) throw new Error('HTTP ' + r.status); const t = await r.text(); dirs = [...t.matchAll(/href="([^"?\/][^"]*)\/"/g)].map((m) => decodeURIComponent(m[1])); err = ''; } catch (e) { err = err || (e && e.message || String(e)); } }
+  PLN.padcErr = dirs.length ? '' : err; if (!dirs.length) return;
+  const have = new Set(SURVEYS.map((s) => s.u.replace(/\/+$/, '').toLowerCase())), ids = new Map(SURVEYS.filter((s) => s.id).map((s) => [s.id.toLowerCase(), s]));
+  for (const d of [...new Set(dirs)]) {
+    const e = padcEntry(d); if (!e) continue; const u = PADC + d, ex = ids.get(e.id.toLowerCase());
+    if (ex) { if (!ex.body) { ex.body = e.body; ex.g = 'Planet: ' + e.body; } continue; } if (have.has(u.toLowerCase())) continue;
+    SURVEYS.push({ g: 'Planet: ' + e.body, n: e.title + ' (PADC)', u, w: null, id: e.id, body: e.body }); have.add(u.toLowerCase());
+  }
+  PLN.padcDone = true;
+}
+function plnSearch(q) {
+  const t = q.trim(), low = t.toLowerCase();
+  const bd = PLN_NAMES.find((b) => low === b); if (bd && plnIdxOf(bd)) { plnGoBody(bd); return true; }
+  for (const [b, list] of Object.entries(PLN_MARKS)) { const hit = list.find((x) => x[0].toLowerCase().includes(low) && low.length > 2); if (hit) { if (b !== PLN.body && plnIdxOf(b)) plnGoBody(b); aladin.gotoRaDec(hit[2], hit[1]); aladin.setFoV(hit[3]); msg(hit[0] + ': lat ' + hit[1] + ', lon ' + hit[2] + ' E.'); return true; } }
+  const nums = [...t.replace(/lat(itude)?|lon(gitude)?|°|,|;/gi, ' ').matchAll(/([+-]?\d+(?:\.\d+)?)\s*([NSEW])?/gi)]; if (nums.length !== 2) return false;
+  let lat = null, lon = null; const put = (v, h) => { v = Number(v); h = (h || '').toUpperCase(); if (h === 'N') lat = v; else if (h === 'S') lat = -v; else if (h === 'E') lon = v; else if (h === 'W') lon = -v; else return false; return true; };
+  const lettered = nums.some((x) => x[2]); if (lettered) { for (const x of nums) if (!put(x[1], x[2])) { if (lat === null && !nums.some((y) => /[NS]/i.test(y[2] || ''))) lat = Number(x[1]); else if (lon === null) lon = Number(x[1]); } } else { lat = Number(nums[0][1]); lon = Number(nums[1][1]); }
+  if (lat === null || lon === null || Math.abs(lat) > 90) return false; lon = ((lon % 360) + 360) % 360;
+  if (!PLN.body) return false; aladin.gotoRaDec(lon, lat); const f = aladin.getFov()[0]; if (f > 60) aladin.setFoV(30);
+  msg(plnCap(PLN.body) + ': lat ' + lat.toFixed(3) + '°, lon ' + lon.toFixed(3) + '° E.'); return true;
+}
+window.plnSearch = plnSearch;
+(function plnUiExtra() { const co = $('coo'), orig = co.placeholder; setInterval(() => { const want = window.PLN_ON ? 'lat lon, e.g. -5.4 137.8 or 5.4S 137.8E; or a landmark' : orig; if (co.placeholder !== want) co.placeholder = want; }, 600); })();
+const _measReport = measReport;
+measReport = function () {
+  let t = _measReport(); if (!window.PLN_ON || !PLN.body || !PLN_R[PLN.body]) return t; const R = PLN_R[PLN.body], pts = meas.pts, n = pts.length, km = (d) => d * Math.PI / 180 * R, f = (x) => (x >= 100 ? Math.round(x).toLocaleString('en') : x.toPrecision(4)) + ' km';
+  const L = [t, '', plnCap(PLN.body) + ' (radius ' + R.toLocaleString('en') + ' km):'];
+  if ($('mmode').value === 'dist') { if (n < 2) return t; let tot = 0; for (let i = 1; i < n; i++) { const d = angSepDeg(pts[i - 1], pts[i]); tot += d; L.push((n > 2 ? 'Segment ' + i + ': ' : 'Distance: ') + f(km(d))); } if (n > 2) L.push('Total: ' + f(tot * Math.PI / 180 * R)); }
+  else { if (n < 3) return t; const a = polygonAreaSqDeg(pts) * Math.pow(Math.PI / 180, 2) * R * R; L.push('Area: ' + (a >= 100 ? Math.round(a).toLocaleString('en') : a.toPrecision(4)) + ' km²'); L.push('Perimeter: ' + f(km(pathLengthDeg(pts, true)))); }
+  if (n) L.push('Last point: lat ' + pts[n - 1][1].toFixed(3) + '°, lon ' + (((pts[n - 1][0] % 360) + 360) % 360).toFixed(3) + '° E');
+  return L.join('\n');
+};
+
+// ---------- VO registry (HiPS) alongside MocServer ----------
+const VOR = { url: 'https://reg.g-vo.org/tap/sync', n: 0, busy: false };
+async function vorLoad(manual) {
+  if (VOR.busy) return; VOR.busy = true; $('vorinfo').textContent = 'Asking the VO registry …';
+  const q = "SELECT DISTINCT res_title, ivoid, access_url FROM rr.capability NATURAL JOIN rr.interface NATURAL JOIN rr.resource WHERE standard_id LIKE 'ivo://ivoa.net/std/hips%' AND intf_role='std'";
+  try {
+    const r = await fetch(VOR.url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ REQUEST: 'doQuery', LANG: 'ADQL', FORMAT: 'csv', MAXREC: '3000', QUERY: q }) });
+    const t = await r.text(); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + t.replace(/<[^>]+>/g, ' ').trim().slice(0, 100));
+    const rows = nedCsv(t), have = new Set(SURVEYS.map((s) => covKey(s.u))), ids = new Set(SURVEYS.map((s) => String(s.id || '').toLowerCase())); let add = 0;
+    for (const o of rows) {
+      const u = String(o.access_url || '').trim().replace(/\/+$/, ''); if (!/^https:\/\//i.test(u)) continue; const id = String(o.ivoid || '').replace(/^ivo:\/\//, ''); if (have.has(covKey(u)) || ids.has(id.toLowerCase())) continue;
+      SURVEYS.push({ g: 'VO Registry', n: o.res_title || id, u, w: null, id, vor: true }); have.add(covKey(u)); add++;
+    }
+    VOR.n = SURVEYS.filter((s) => s.vor).length; $('vorinfo').textContent = rows.length + ' HiPS records in the registry; ' + add + ' new ones added (' + VOR.n + ' in total).'; try { svFillFilters(); } catch (e) { /* ignore */ } renderList();
+  } catch (e) { $('vorinfo').textContent = 'VO registry query failed: ' + (e && e.message || e) + (manual ? '' : ' (will not retry on its own)'); }
+  VOR.busy = false;
+}
+// ---------- RGB channel panel: fold ----------
+(function rgbFold() {
+  const row = $('cbvrgb') && $('cbvrgb').parentNode, pn = $('cbrgb'); if (!row || !pn) return;
+  const st = document.createElement('style'); st.textContent = '#cbrgb.fold{display:none!important}#cbrfold{display:none}#cbrfold.show{display:inline-block}'; document.head.appendChild(st);
+  const b = document.createElement('button'); b.id = 'cbrfold'; b.title = 'Fold or unfold the red, green and blue channel rows'; row.appendChild(b);
+  const apply = (f) => { pn.classList.toggle('fold', f); b.textContent = f ? 'Channels ▸' : 'Channels ▾'; try { store.set('al.cbfold', f ? '1' : '0'); } catch (e) { /* ignore */ } };
+  b.onclick = () => apply(!pn.classList.contains('fold')); apply(store.get('al.cbfold') === '1');
+  new MutationObserver(() => b.classList.toggle('show', !pn.hidden)).observe(pn, { attributes: true, attributeFilter: ['hidden'] }); b.classList.toggle('show', !pn.hidden);
+})();
+
+// ---------- the new interface ----------
+const U2_CSS = `
+:root { --uiop: 86; --ui-blur: 14px; --ui-bg: color-mix(in srgb, color-mix(in srgb, var(--panel) 86%, #000) calc(var(--uiop) * 1%), transparent); --uil: 0px; --pw: 380px; }
+body.ui2 #app { padding: 0; }
+body.ui2 #stage { position: absolute; inset: 10px; }
+body.ui2.hideall #stage { inset: 0; } body.ui2.hideall #aladin-lite-div { border-radius: 0; border: 0; }
+body.ui2.hideall #rail, body.ui2.hideall #panel, body.ui2.hideall .xbar, body.ui2.hideall #rotpill, body.ui2.hideall #console, body.ui2.hideall #ptab { display: none !important; }
+body.ui2 #ptab, body.ui2 #tabs { display: none !important; }
+body.ui2 #rail { position: absolute; z-index: 21; left: 10px; top: 10px; bottom: 68px; width: 66px; display: flex; flex-direction: column; gap: 2px; padding: 8px 5px; border: 1px solid var(--line); border-radius: 22px; background: var(--ui-bg); backdrop-filter: blur(var(--ui-blur)); -webkit-backdrop-filter: blur(var(--ui-blur)); box-shadow: 0 8px 28px var(--shadow); overflow-y: auto; scrollbar-width: none; }
+body.ui2 #rail .rl { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px 6px; border: 1px solid transparent; border-radius: 14px; background: none; color: var(--dim); cursor: pointer; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; flex: none; }
+body.ui2 #rail .rl svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+body.ui2 #rail .rl:hover { background: var(--hov); color: var(--txt); }
+body.ui2 #rail .rl.on { color: var(--acc); background: color-mix(in srgb, var(--acc) 14%, transparent); border-color: color-mix(in srgb, var(--acc) 45%, transparent); }
+body.ui2.collapsed #rail .rl.on { background: none; border-color: transparent; }
+body.ui2 #rail .rb { position: absolute; top: 2px; right: 6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 9px; background: var(--acc); color: var(--bg); font-size: 10px; line-height: 16px; text-align: center; font-weight: 700; }
+body.ui2 #rail .rsp { flex: 1; min-height: 6px; }
+body.ui2.nolabels #rail .rl span { display: none; }
+body.ui2 #panel { position: absolute; z-index: 20; left: 84px; top: 10px; bottom: 68px; width: min(var(--pw), calc(100vw - 96px)); border-radius: 22px; background: var(--ui-bg); backdrop-filter: blur(var(--ui-blur)); -webkit-backdrop-filter: blur(var(--ui-blur)); }
+body.ui2 #phead, body.ui2 #pgo, body.ui2 #foot, body.ui2 #tabpanes { background: transparent; }
+body.ui2 #xtl, body.ui2 #xfov { left: calc(var(--ax, 0px) + 10px + var(--uil)); }
+body.ui2 #rotpill { left: calc(50% + var(--uil) / 2); }
+body.ui2 #xqs { left: calc(10px + var(--uil)); } body.ui2 #cubespec { left: calc(12px + var(--uil)); }
+body.ui2 #cubebar { left: calc(50% + var(--uil) / 2); width: min(600px, calc(100% - 24px - var(--uil))); }
+#uihint { position: fixed; z-index: 90; left: 50%; bottom: 22px; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: rgba(14,16,24,.86); color: #e8ecff; font-size: 13px; border: 1px solid rgba(255,255,255,.2); pointer-events: none; opacity: 0; transition: opacity .25s; }
+#uihint.on { opacity: 1; }
+#uishow { position: fixed; z-index: 90; left: 12px; bottom: 12px; width: 38px; height: 38px; border-radius: 50%; display: none; align-items: center; justify-content: center; font-size: 18px; background: rgba(14,16,24,.55); color: #fff; border: 1px solid rgba(255,255,255,.25); cursor: pointer; opacity: .55; }
+body.hideall #uishow { display: flex; } #uishow:hover { opacity: 1; }
+#bandchips { display: flex; flex-wrap: wrap; gap: 6px; } #bandchips .chip { padding: 3px 11px; border-radius: 999px; border: 1px solid var(--btnb); background: var(--btn); color: var(--txt); font-size: 12px; cursor: pointer; } #bandchips .chip.on { background: color-mix(in srgb, var(--acc) 22%, transparent); border-color: var(--acc); color: var(--acc); }
+#helpwin h4 { margin: 14px 0 6px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--acc); } #helpwin h4:first-child { margin-top: 0; } #helpwin p, #helpwin li { font-size: 13px; line-height: 1.5; margin: 4px 0; } #helpwin ul { margin: 4px 0; padding-left: 18px; } #helpwin .ic { display: inline-flex; vertical-align: middle; width: 18px; height: 18px; margin-right: 4px; color: var(--acc); } #helpwin .ic svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+body.ui2:not(.hideall) #aladin-lite-div { width: calc(100% + var(--uil)); max-width: none; flex: 1 1 auto; align-self: flex-start; }
+body.ui2 #panel, body.ui2 #rail, body.ui2 .xbar, body.ui2 #rotpill, body.ui2 #console, body.ui2 #conlog, body.ui2 #xqs, body.ui2 #cubespec, body.ui2 #cubebar { text-shadow: 0 0 3px color-mix(in srgb, var(--panel) 80%, transparent), 0 1px 2px color-mix(in srgb, var(--panel) 70%, transparent); }
+body.ui2 .xbar, body.ui2 #rotpill, body.ui2 #console, body.ui2 #conlog, body.ui2 #xqs, body.ui2 #cubespec, body.ui2 #cubebar { background: var(--ui-bg); opacity: 1; backdrop-filter: blur(var(--ui-blur)); -webkit-backdrop-filter: blur(var(--ui-blur)); border-color: var(--line); border-radius: 16px; }
+body.ui2 #rotpill { border-radius: 999px; }
+@media (min-width: 721px) {
+  body.ui2.lefty:not(.hideall) #aladin-lite-div { margin-left: calc(-1 * var(--uil)); }
+  body.ui2.lefty #rail { left: auto; right: 10px; } body.ui2.lefty #panel { left: auto; right: 84px; }
+  body.ui2.lefty #xtl, body.ui2.lefty #xfov { left: auto; right: calc(10px + var(--uil)); }
+  body.ui2.lefty #xqs { left: auto; right: calc(10px + var(--uil)); } body.ui2.lefty #cubespec { left: auto; right: calc(12px + var(--uil)); }
+  body.ui2.lefty #cubebar, body.ui2.lefty #rotpill { left: calc(50% - var(--uil) / 2); }
+  body.ui2.lefty #xtr, body.ui2.lefty #xzoom { right: auto; left: 10px; }
+  body.ui2.lefty #xtl, body.ui2.lefty #xfov { margin-left: 0; }
+}
+@media (max-width: 720px) {
+  body.ui2:not(.hideall) #aladin-lite-div { width: 100%; margin-left: 0; }
+  body.ui2 #stage { inset: 8px 8px 74px 8px; } body.ui2.hideall #stage { inset: 0; }
+  body.ui2 #rail { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; height: 60px; flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 4px 6px; border-radius: 20px; }
+  body.ui2 #rail .rl { width: 56px; padding: 5px 2px 3px; } body.ui2 #rail .rsp { display: none; } body.ui2 #rail .rb { right: 8px; }
+  body.ui2 #panel { left: 8px; right: 8px; width: auto; top: auto; bottom: 74px; height: min(64vh, 560px); }
+  body.ui2 #rotpill { left: 50%; } body.ui2 #xtl, body.ui2 #xfov { left: calc(var(--ax, 0px) + 10px); } body.ui2 #xqs { left: 10px; } body.ui2 #cubespec { left: 12px; } body.ui2 #cubebar { left: 50%; width: min(600px, calc(100% - 24px)); bottom: 70px; }
+  #uishow { bottom: 16px; }
+}`;
+const U2_ICONS = {
+  surveys: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16"/>',
+  layers: '<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5M3 17.5l9 5 9-5" transform="translate(0 -1.5)"/>',
+  tools: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.1L3.5 17.2a2 2 0 0 0 2.8 2.8l5.8-5.8a4 4 0 0 0 5.1-5.4l-2.5 2.5-2.1-.6-.6-2.1Z"/>',
+  tonight: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/>',
+  planets: '<circle cx="12" cy="12" r="4.5"/><path d="M3.5 15.5c-1-2 4-6.5 11-8.5s7-.5 6 1.5M20.5 8.5c1 2-4 6.5-11 8.5s-7 .5-6-1.5" opacity=".0"/><ellipse cx="12" cy="12" rx="9.5" ry="3.2" transform="rotate(-20 12 12)"/>',
+  sky: '<path d="m12 3 2.2 5.2 5.6.5-4.2 3.7 1.3 5.5L12 15l-4.9 2.9 1.3-5.5L4.2 8.7l5.6-.5L12 3Z" transform="translate(0 1)"/>',
+  adv: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 1 1 3.6 2.4c-.8.4-1.1.9-1.1 1.8M12 17h.01"/>',
+  prefs: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
+};
+const U2_ITEMS = [['surveys', 'Surveys'], ['layers', 'Layers'], ['tools', 'Tools'], ['tonight', 'Tonight'], ['planets', 'Planets'], ['sky', 'Sky chart'], ['adv', 'Advanced'], ['', ''], ['help', 'Help'], ['prefs', 'Prefs']];
+const U2 = { mobile: () => window.innerWidth <= 720 };
+function u2Layout() {
+  const b = document.body; let w = 0;
+  if (!b.classList.contains('hideall') && !U2.mobile()) w = 10 + 66 + 8 + (b.classList.contains('collapsed') ? 0 : Math.min(380, window.innerWidth - 96) + 8);
+  b.style.setProperty('--uil', w + 'px'); try { window.dispatchEvent(new Event('resize')); } catch (e) { /* ignore */ }
+}
+function u2Sync() {
+  const cur = TAB_IDS.find((t) => $('tab-' + t).classList.contains('on'));
+  document.querySelectorAll('#rail .rl').forEach((e) => e.classList.toggle('on', e.dataset.t === cur));
+  const n = stack.length, bd = document.querySelector('#rail [data-t="layers"] .rb'); if (bd) { bd.textContent = String(n); bd.hidden = !n; }
+}
+function u2Hide(on) {
+  const b = document.body; const f = typeof on === 'boolean' ? on : !b.classList.contains('hideall'); b.classList.toggle('hideall', f); u2Layout();
+  if (!f) $('uihint').classList.remove('on');
+  if (f) { const h = $('uihint'); h.textContent = 'Interface hidden. Press P (or the round button) to bring it back.'; h.classList.add('on'); clearTimeout(u2Hide.t); u2Hide.t = setTimeout(() => h.classList.remove('on'), 2600); }
+}
+function u2Build() {
+  const st = document.createElement('style'); st.textContent = U2_CSS; document.head.appendChild(st); document.body.classList.add('ui2');
+  const rail = document.createElement('nav'); rail.id = 'rail'; rail.setAttribute('aria-label', 'Sections');
+  for (const [id, label] of U2_ITEMS) {
+    if (!id) { const sp = document.createElement('div'); sp.className = 'rsp'; rail.appendChild(sp); continue; }
+    const b = document.createElement('button'); b.className = 'rl'; b.dataset.t = id; b.title = label; b.setAttribute('aria-label', label);
+    b.innerHTML = '<svg viewBox="0 0 24 24">' + U2_ICONS[id] + '</svg><span>' + label + '</span>' + (id === 'layers' ? '<i class="rb" hidden></i>' : '');
+    b.onclick = () => {
+      if (id === 'help') return helpOpen();
+      const open = !document.body.classList.contains('collapsed'), same = $('tab-' + id).classList.contains('on');
+      if (open && same) { togglePanel(true); } else { if (!open) togglePanel(false); showTab(id); }
+      u2Sync(); u2Layout();
+    };
+    rail.appendChild(b);
+  }
+  $('app').insertBefore(rail, $('panel'));
+  const hint = document.createElement('div'); hint.id = 'uihint'; document.body.appendChild(hint);
+  const show = document.createElement('button'); show.id = 'uishow'; show.title = 'Show the interface (P)'; show.textContent = '☰'; show.onclick = () => u2Hide(false); document.body.appendChild(show);
+  window.addEventListener('keydown', (e) => { if ((e.key === 'p' || e.key === 'P') && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && !e.target.isContentEditable) { e.preventDefault(); e.stopImmediatePropagation(); u2Hide(); } }, true);
+  $('pclose').title = 'Fold the panel away (the icon bar stays)'; $('pclose').onclick = () => { togglePanel(true); u2Layout(); };
+  new MutationObserver(u2Layout).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  window.addEventListener('resize', () => { const m = U2.mobile(); if (m !== U2.m) { U2.m = m; u2Layout(); } }); U2.m = U2.mobile();
+  setInterval(u2Sync, 400); u2Sync(); u2Layout();
+}
+function u2Appearance() {
+  const op = Number(store.get('al.uiop') || 86), bl = Number(store.get('al.uiblur') || 14), lb = store.get('al.uilabels') !== '0';
+  const set = (o, b) => { document.documentElement.style.setProperty('--uiop', String(o)); document.documentElement.style.setProperty('--ui-blur', b + 'px'); };
+  set(op, bl); document.body.classList.toggle('nolabels', !lb);
+  const w = document.createElement('div'); w.className = 'body'; w.style.padding = '0'; w.innerHTML =
+    '<div style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin-top:6px">Panel appearance</div>' +
+    '<label class="inl">Opacity <input id="uiop" type="range" min="30" max="100" value="' + op + '" style="flex:1"><span id="uiopv"></span></label>' +
+    '<label class="inl">Blur <input id="uiblur" type="range" min="0" max="30" value="' + bl + '" style="flex:1"><span id="uiblurv"></span></label>' +
+    '<label class="inl"><input id="uilabels" type="checkbox"' + (lb ? ' checked' : '') + '> Names under the icons</label>' +
+    '<label class="inl"><input id="uilefty" type="checkbox"' + (store.get('al.lefty') === '1' ? ' checked' : '') + '> Left-handed layout (icon bar and panel on the right, sky buttons mirrored)</label>' +
+    '<div class="r2"><button id="uisolid">Solid</button><button id="uiglass">Glass</button><button id="uidef">Default</button></div>' +
+    '<div class="dim">The panel and icon bar float over the sky. Lower the opacity to see the sky through them; blur keeps the text readable. Press P to hide all controls.</div>';
+  $('pane-prefs').querySelector('.body').appendChild(w);
+  const upd = () => { const o = Number($('uiop').value), b = Number($('uiblur').value); set(o, b); $('uiopv').textContent = o + '%'; $('uiblurv').textContent = b + ' px'; store.set('al.uiop', String(o)); store.set('al.uiblur', String(b)); };
+  $('uiop').oninput = upd; $('uiblur').oninput = upd; upd();
+  document.body.classList.toggle('lefty', store.get('al.lefty') === '1');
+  $('uilefty').onchange = () => { document.body.classList.toggle('lefty', $('uilefty').checked); store.set('al.lefty', $('uilefty').checked ? '1' : '0'); u2Layout(); };
+  $('uilabels').onchange = () => { document.body.classList.toggle('nolabels', !$('uilabels').checked); store.set('al.uilabels', $('uilabels').checked ? '1' : '0'); };
+  const pre = (o, b) => () => { $('uiop').value = o; $('uiblur').value = b; upd(); };
+  $('uisolid').onclick = pre(100, 0); $('uiglass').onclick = pre(48, 22); $('uidef').onclick = pre(88, 14);
+}
+function u2Chips() {
+  const body = $('pane-surveys').querySelector('.body'), row = document.createElement('div'); row.id = 'bandchips';
+  const C = [['All', null], ['X-ray', /^(X-ray|Gamma)/], ['UV', /^Ultra/], ['Optical', /^Optical/], ['Infrared', /infrared/i], ['Radio', /^(Radio|Sub-mm)/]];
+  C.forEach(([l, re], i) => { const b = document.createElement('button'); b.className = 'chip' + (i ? '' : ' on'); b.textContent = l; b.onclick = () => { SVF.bre = re; SVF.band = ''; if ($('svband')) $('svband').value = ''; row.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === b)); renderList(); }; row.appendChild(b); });
+  body.prepend(row); if ($('svband')) { const o = $('svband').onchange; $('svband').addEventListener('change', () => { if ($('svband').value) { SVF.bre = null; row.querySelectorAll('.chip').forEach((c, i) => c.classList.toggle('on', i === 0)); } }); }
+}
+function helpOpen(sec) {
+  const m = x17Modal('helpwin', 'Help'); m.querySelector('.win').id = 'helpwin'; m.querySelector('.s').textContent = 'HiPSDeck 1.0'; const bd = m.querySelector('.bd');
+  if (!bd.firstChild) {
+    const ic = (k) => '<span class="ic"><svg viewBox="0 0 24 24">' + U2_ICONS[k] + '</svg></span>';
+    bd.innerHTML =
+      '<h4>Start here</h4><ul><li>Type a name or coordinates in the box at the top of the panel and press <kbd>Enter</kbd>. Names like M 31 or Vega work, and so do <b>03 32 39 -27 47 29</b> or <b>83.82 -5.39</b>.</li>' +
+      '<li>Pick a survey in ' + ic('surveys') + '<b>Surveys</b> and press + to put it on the sky. Add a second one and it appears in ' + ic('layers') + '<b>Layers</b>, where you can set opacity, blend mode, colours and order.</li>' +
+      '<li>Drag a FITS file onto the sky to load it. Scroll or pinch to zoom, drag to pan.</li></ul>' +
+      '<h4>The icon bar</h4><ul><li>' + ic('surveys') + '<b>Surveys</b>: every map you can show. Filter by wavelength, provider or by what covers the current view.</li>' +
+      '<li>' + ic('layers') + '<b>Layers</b>: your stack. The badge is the number of layers. Presets, saved stacks and the layer controls live here.</li>' +
+      '<li>' + ic('tools') + '<b>Tools</b>: finding things (SIMBAD, VizieR, Gaia, NED), measuring and the camera framing planner, archives (MAST, alerts), cubes and image looks.</li>' +
+      '<li>' + ic('tonight') + '<b>Tonight</b>: what is up now. ' + ic('planets') + '<b>Planets</b>: maps of the Moon, Mars and other worlds, searched by latitude and longitude.</li>' +
+      '<li>' + ic('sky') + '<b>Sky chart</b>: the stars as you see them from the ground. ' + ic('adv') + '<b>Advanced</b>: data sources, SAMP bridge, console and exports. ' + ic('prefs') + '<b>Prefs</b>: theme, projection and how see-through the panel is.</li></ul>' +
+      '<h4>Panel and hiding the interface</h4><ul><li>The <b>«</b> button folds the panel away and leaves the icon bar. Click any icon to bring it back, or the active icon again to fold it.</li>' +
+      '<li><kbd>P</kbd> hides every control so only the sky is left. Press it again (or the round button, for touch screens) to return exactly as it was.</li>' +
+      '<li>Prefs has sliders for panel opacity and blur. On a phone the icon bar moves to the bottom and the panel becomes a sheet above it.</li></ul>' +
+      '<h4 id="helpkeys">Keyboard and mouse</h4><div class="ks" id="helpks"></div>' +
+      '<h4>Good to know</h4><ul><li>Right-click or long-press the sky for copy coordinates, link, screenshot and lookups.</li><li>Settings, bookmarks and stacks are kept in this browser only. Export stacks from Layers to move them elsewhere.</li><li>Planets mode uses latitude and longitude. Distances you measure there are in kilometres on that world.</li></ul>' +
+      '<h4>About</h4><p>HiPSDeck is an unofficial viewer built on Aladin Lite by CDS, Strasbourg. It is not affiliated with CDS. Surveys come from their providers; check each survey\'s own terms before reusing images.</p>';
+    const g = bd.querySelector('#helpks'); for (const [h, rows] of KEYS) { const c = document.createElement('div'); c.innerHTML = '<h5>' + h + '</h5>' + rows.map((r) => '<div class="kr"><span>' + r[0] + '</span><span>' + r[1] + '</span></div>').join(''); g.appendChild(c); }
+  }
+  m.hidden = false; if (sec === 'keys') setTimeout(() => { const k = bd.querySelector('#helpkeys'); if (k) k.scrollIntoView(); }, 30);
+}
+ksOpen = () => helpOpen('keys');
+(function u2Init() {
+  document.querySelectorAll('#pane-adv details.sec').forEach((d) => { if (d.querySelector('summary').textContent.trim() === 'Help') d.remove(); });
+  const adv = $('pane-adv'), sp = $('spbox'); if (sp) { adv.appendChild(sp); sp.open = false; const g = [...$('pane-tools').querySelectorAll(':scope > details.grp')]; g.forEach((x) => { const sm = x.querySelector('summary small'); if (sm) sm.textContent = x.querySelectorAll(':scope > details.sec').length; }); }
+  const ds = document.createElement('details'); ds.className = 'sec'; ds.id = 'vorbox'; ds.innerHTML = '<summary>Data sources</summary><div class="body"><label class="inl"><input id="vorauto" type="checkbox"> Also list HiPS from the VO registry (next to the CDS MocServer list)</label><div class="r2"><button id="vorgo" style="flex:1">Load from the registry now</button></div><div id="vorinfo" class="dim"></div><div class="dim">The IVOA registry knows HiPS maps that CDS does not list, such as ones from smaller observatories. They show up in Surveys under provider names taken from their web address, with unknown wavelength.</div></div>';
+  adv.prepend(ds); $('vorauto').checked = store.get('al.vor') !== '0'; $('vorauto').onchange = () => { store.set('al.vor', $('vorauto').checked ? '1' : '0'); if ($('vorauto').checked) vorLoad(true); };
+  $('vorgo').onclick = () => vorLoad(true);
+  u2Build(); u2Appearance(); u2Chips();
+  if ($('vorauto').checked) setTimeout(() => vorLoad(false), 6000);
+})();
 
 window.__x10 = { EXP, expPlan, encodeCanvas, rgbPaint, rgbFromFiles, stackCompress, szCalc, UI_THEMES };
 window.__x9 = { PLN, plnSet, plnLoad };
