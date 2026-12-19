@@ -462,12 +462,16 @@ Library.
   #xqs input[type=range] { width: 100%; }
   #xqs .qsnote { font-size: 11px; }
 
+body.ui2 #console { z-index: 30; }
+body.ui2 #conlog { z-index: 31; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; max-height: min(46vh, 380px); text-shadow: none; opacity: 1; }
+#conlog { z-index: 31; }
+#console { z-index: 30; }
 </style>
 </head>
 <body>
 <div id="app">
   <aside id="panel">
-    <div id="phead"><img id="plogo" alt=""><strong>HiPSDeck</strong> <small style="opacity:.6;font-weight:500">1.0</small><button id="pclose" title="Hide panel (P)">&laquo;</button></div>
+    <div id="phead"><img id="plogo" alt=""><strong>HiPSDeck</strong> <small style="opacity:.6;font-weight:500">1.1</small><button id="pclose" title="Hide panel (P)">&laquo;</button></div>
     <div id="pgo"><div class="r2"><button id="bmbtn" title="Bookmarks: save places and jump back to them">&#9733;</button><input id="coo" type="text" placeholder="M 31, NGC 224, 03 32 39 -27 47 29"><button id="go">Go</button><button id="skylink" title="Open this view in the sky chart page (sky-index.html next to this page)">&#8599; Sky chart</button></div></div>
     <div id="bmpop" hidden>
       <div class="r2"><select id="bmlist" style="flex:1"></select><button id="bmnew" title="New list">+</button><button id="bmdel" title="Delete this list">&#128465;</button></div>
@@ -10312,8 +10316,8 @@ body.hideall #uishow { display: flex; } #uishow:hover { opacity: 1; }
 #bandchips { display: flex; flex-wrap: wrap; gap: 6px; } #bandchips .chip { padding: 3px 11px; border-radius: 999px; border: 1px solid var(--btnb); background: var(--btn); color: var(--txt); font-size: 12px; cursor: pointer; } #bandchips .chip.on { background: color-mix(in srgb, var(--acc) 22%, transparent); border-color: var(--acc); color: var(--acc); }
 #helpwin h4 { margin: 14px 0 6px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--acc); } #helpwin h4:first-child { margin-top: 0; } #helpwin p, #helpwin li { font-size: 13px; line-height: 1.5; margin: 4px 0; } #helpwin ul { margin: 4px 0; padding-left: 18px; } #helpwin .ic { display: inline-flex; vertical-align: middle; width: 18px; height: 18px; margin-right: 4px; color: var(--acc); } #helpwin .ic svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 body.ui2:not(.hideall) #aladin-lite-div { width: calc(100% + var(--uil)); max-width: none; flex: 1 1 auto; align-self: flex-start; }
-body.ui2 #panel, body.ui2 #rail, body.ui2 .xbar, body.ui2 #rotpill, body.ui2 #console, body.ui2 #conlog, body.ui2 #xqs, body.ui2 #cubespec, body.ui2 #cubebar { text-shadow: 0 0 3px color-mix(in srgb, var(--panel) 80%, transparent), 0 1px 2px color-mix(in srgb, var(--panel) 70%, transparent); }
-body.ui2 .xbar, body.ui2 #rotpill, body.ui2 #console, body.ui2 #conlog, body.ui2 #xqs, body.ui2 #cubespec, body.ui2 #cubebar { background: var(--ui-bg); opacity: 1; backdrop-filter: blur(var(--ui-blur)); -webkit-backdrop-filter: blur(var(--ui-blur)); border-color: var(--line); border-radius: 16px; }
+body.ui2 #panel, body.ui2 #rail, body.ui2 .xbar, body.ui2 #rotpill, body.ui2 #console, body.ui2 #xqs, body.ui2 #cubespec, body.ui2 #cubebar { text-shadow: 0 0 3px color-mix(in srgb, var(--panel) 80%, transparent), 0 1px 2px color-mix(in srgb, var(--panel) 70%, transparent); }
+body.ui2 .xbar, body.ui2 #rotpill, body.ui2 #console, body.ui2 #xqs, body.ui2 #cubespec, body.ui2 #cubebar { background: var(--ui-bg); opacity: 1; backdrop-filter: blur(var(--ui-blur)); -webkit-backdrop-filter: blur(var(--ui-blur)); border-color: var(--line); border-radius: 16px; }
 body.ui2 #rotpill { border-radius: 999px; }
 @media (min-width: 721px) {
   body.ui2.lefty:not(.hideall) #aladin-lite-div { margin-left: calc(-1 * var(--uil)); }
@@ -10445,6 +10449,471 @@ ksOpen = () => helpOpen('keys');
   u2Build(); u2Appearance(); u2Chips();
   if ($('vorauto').checked) setTimeout(() => vorLoad(false), 6000);
 })();
+
+// ===== EXTRAS 16 (1.1): terrain engine (HiPS/local DEM), colormaps, sun shading, profile =====
+const HP = (() => {
+  const spread = (v) => { v &= 0xffff; v = (v | (v << 8)) & 0x00ff00ff; v = (v | (v << 4)) & 0x0f0f0f0f; v = (v | (v << 2)) & 0x33333333; v = (v | (v << 1)) & 0x55555555; return v >>> 0; };
+  // HEALPix face and in-face pixel for a position, at nested order `order`
+  function ang2xyf(order, lon, lat) {
+    const nside = Math.pow(2, order), z = Math.sin(lat * Math.PI / 180), za = Math.abs(z), tt = (((lon % 360) + 360) % 360) / 90; let face, ix, iy;
+    if (za <= 2 / 3) { const t1 = nside * (0.5 + tt), t2 = nside * z * 0.75, jp = Math.floor(t1 - t2), jm = Math.floor(t1 + t2), ifp = Math.floor(jp / nside), ifm = Math.floor(jm / nside);
+      face = ifp === ifm ? (ifp | 4) : (ifp < ifm ? ifp : ifm + 8); ix = jm & (nside - 1); iy = nside - (jp & (nside - 1)) - 1; }
+    else { const ntt = Math.min(3, Math.floor(tt)), tp = tt - ntt, tmp = nside * Math.sqrt(3 * (1 - za)); let jp = Math.floor(tp * tmp), jm = Math.floor((1 - tp) * tmp); jp = Math.min(jp, nside - 1); jm = Math.min(jm, nside - 1);
+      if (z >= 0) { face = ntt; ix = nside - jm - 1; iy = nside - jp - 1; } else { face = ntt + 8; ix = jp; iy = jm; } }
+    return [face, ix, iy];
+  }
+  // HiPS tile (order k, tile width 2^lw) and pixel (row, col) for a position. Layout checked against Aladin: row = ix, col = iy.
+  function locate(k, lw, lon, lat) {
+    const [f, ix, iy] = ang2xyf(k + lw, lon, lat), m = (1 << lw) - 1;
+    return { n: f * Math.pow(4, k) + spread(ix >> lw) + 2 * spread(iy >> lw), row: ix & m, col: iy & m };
+  }
+  return { ang2xyf, locate };
+})();
+// colour maps for height maps
+const HMAPS = {
+  viridis: ['#440154', '#482878', '#3e4989', '#31688e', '#26828e', '#1f9e89', '#35b779', '#6ece58', '#b5de2b', '#fde725'],
+  magma: ['#000004', '#180f3e', '#451077', '#721f81', '#9f2f7f', '#cd4071', '#f1605d', '#fd9567', '#fec98d', '#fcfdbf'],
+  inferno: ['#000004', '#1b0c42', '#4b0c6b', '#781c6d', '#a52c60', '#cf4446', '#ed6925', '#fb9b06', '#f7d13d', '#fcffa4'],
+  plasma: ['#0d0887', '#5c01a6', '#9c179e', '#cc4678', '#ed7953', '#fdb42f', '#f0f921'],
+  cividis: ['#00204d', '#31446b', '#666970', '#958f78', '#cbba69', '#ffea46'],
+  turbo: ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#faba39', '#f66b19', '#cb2a04', '#7a0403'],
+  rainbow: ['#6a00a8', '#2c3fd0', '#12a0e8', '#12c98a', '#7bd32a', '#f2d514', '#f58b12', '#d9261c'],
+  terrain: ['#1d2b64', '#2f6f9a', '#3e9a73', '#86b35a', '#d3c47a', '#b8864f', '#8a5c45', '#e9e2da', '#ffffff'],
+  mars: ['#2b1a2e', '#5a2d3b', '#8b4636', '#bf6a3b', '#dc9a5e', '#ecc58f', '#f8ecd6'],
+  greys: ['#000000', '#ffffff'],
+};
+const CMAP_LUT = {};
+function cmapLut(name) {
+  if (CMAP_LUT[name]) return CMAP_LUT[name]; const st = (HMAPS[name] || HMAPS.viridis).map((h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]), lut = new Uint8Array(256 * 3);
+  for (let i = 0; i < 256; i++) { const t = i / 255 * (st.length - 1), a = Math.min(st.length - 2, Math.floor(t)), f = t - a; for (let c = 0; c < 3; c++) lut[i * 3 + c] = Math.round(st[a][c] + (st[a + 1][c] - st[a][c]) * f); }
+  return (CMAP_LUT[name] = lut);
+}
+// 0..1 position along a colour map for a height; with zeroMid the datum (0) sits in the middle, below and above scaled separately
+function cmapT(z, lo, hi, zeroMid) {
+  if (!(hi > lo)) return 0.5; if (zeroMid && lo < 0 && hi > 0) return z < 0 ? 0.5 * (1 - Math.min(1, z / lo)) : 0.5 + 0.5 * Math.min(1, z / hi);
+  return Math.min(1, Math.max(0, (z - lo) / (hi - lo)));
+}
+// ---------- elevation source ----------
+const DEM = { name: '', kind: '', base: '', k: 0, lw: 9, maxOrder: 0, fmt: 'png', cut: null, toKm: 0.001, tiles: new Map(), local: null, flipFits: true, lo: 0, hi: 0, stats: '' };
+function demReady() { return !!(DEM.local || DEM.base); }
+function demClear() { DEM.name = ''; DEM.kind = ''; DEM.base = ''; DEM.local = null; DEM.tiles.clear(); }
+function parseProps(t) { const o = {}; t.split(/\r?\n/).forEach((l) => { const m = l.match(/^\s*([A-Za-z0-9_.-]+)\s*=\s*(.*?)\s*$/); if (m) o[m[1]] = m[2]; }); return o; }
+async function demUseHips(s) {
+  const base = s.u.replace(/\/+$/, ''); const r = await fetch(base + '/properties'); if (!r.ok) throw new Error('properties: HTTP ' + r.status); const p = parseProps(await r.text());
+  const w = Number(p.hips_tile_width || 512), fm = String(p.hips_tile_format || 'png').toLowerCase().split(/\s+/), cut = String(p.hips_pixel_cut || '').split(/\s+/).map(Number);
+  demClear(); DEM.kind = 'hips'; DEM.base = base; DEM.name = s.n; DEM.lw = Math.round(Math.log2(w)); DEM.maxOrder = Number(p.hips_order || 5);
+  DEM.fmt = fm.includes('fits') ? 'fits' : (fm.includes('png') ? 'png' : (fm.includes('jpeg') || fm.includes('jpg') ? 'jpg' : fm[0]));
+  DEM.cut = cut.length >= 2 && Number.isFinite(cut[0]) && Number.isFinite(cut[1]) ? [cut[0], cut[1]] : null;
+  const mx = DEM.cut ? Math.max(Math.abs(DEM.cut[0]), Math.abs(DEM.cut[1])) : 0; DEM.toKm = mx > 100 || DEM.fmt === 'fits' ? 0.001 : 1;
+  DEM.stats = DEM.fmt.toUpperCase() + ' tiles, up to order ' + DEM.maxOrder + ', tile ' + w + ' px' + (DEM.cut ? ', cut ' + DEM.cut.join(' … ') : '');
+  return DEM;
+}
+function fitsTile(buf, flip) {
+  const u8 = new Uint8Array(buf); let off = 0, end = false; const h = {};
+  while (!end && off + 2880 <= u8.length) { for (let c = 0; c < 36; c++) { const card = String.fromCharCode.apply(null, u8.subarray(off + c * 80, off + c * 80 + 80)); if (/^END\s/.test(card)) { end = true; break; } const k = card.slice(0, 8).trim(); if (card[8] === '=') h[k] = card.slice(10).split('/')[0].trim().replace(/^'|'$/g, '').trim(); } off += 2880; }
+  const bp = Number(h.BITPIX), w = Number(h.NAXIS1), ht = Number(h.NAXIS2), bs = Number(h.BSCALE || 1), bz = Number(h.BZERO || 0), blank = h.BLANK !== undefined ? Number(h.BLANK) : null; const dv = new DataView(buf, off), out = new Float32Array(w * ht), bytes = Math.abs(bp) / 8;
+  for (let j = 0; j < ht; j++) for (let i = 0; i < w; i++) { const q = (j * w + i) * bytes; let v;
+    if (bp === -32) v = dv.getFloat32(q); else if (bp === -64) v = dv.getFloat64(q); else if (bp === 16) v = dv.getInt16(q); else if (bp === 32) v = dv.getInt32(q); else if (bp === 8) v = dv.getUint8(q); else v = NaN;
+    if (blank !== null && bp > 0 && v === blank) v = NaN; const row = flip ? ht - 1 - j : j; out[row * w + i] = Number.isFinite(v) ? v * bs + bz : NaN; }
+  return { w, h: ht, data: out };
+}
+async function pngInflate(u8) { const ds = new DecompressionStream('deflate'), wr = ds.writable.getWriter(); wr.write(u8); wr.close(); return new Uint8Array(await new Response(ds.readable).arrayBuffer()); }
+async function png16(buf) { // 16-bit greyscale PNG -> {w,h,data:Uint16Array}, or null when it is another kind
+  const u8 = new Uint8Array(buf), dv = new DataView(buf); if (u8[0] !== 0x89 || u8[1] !== 0x50) return null; let p = 8, w = 0, h = 0, bd = 0, ct = -1; const idat = [];
+  while (p < u8.length) { const len = dv.getUint32(p), type = String.fromCharCode(u8[p + 4], u8[p + 5], u8[p + 6], u8[p + 7]); if (type === 'IHDR') { w = dv.getUint32(p + 8); h = dv.getUint32(p + 12); bd = u8[p + 16]; ct = u8[p + 17]; if (u8[p + 20]) return null; } else if (type === 'IDAT') idat.push(u8.subarray(p + 8, p + 8 + len)); p += 12 + len; }
+  if (bd !== 16 || ct !== 0) return null; let n = 0; idat.forEach((a) => { n += a.length; }); const all = new Uint8Array(n); let q = 0; idat.forEach((a) => { all.set(a, q); q += a.length; });
+  const raw = await pngInflate(all), bpp = 2, stride = w * bpp, out = new Uint8Array(h * stride);
+  for (let y = 0; y < h; y++) { const f = raw[y * (stride + 1)], so = y * (stride + 1) + 1, o = y * stride;
+    for (let x = 0; x < stride; x++) { const a = x >= bpp ? out[o + x - bpp] : 0, b = y ? out[o - stride + x] : 0, c = x >= bpp && y ? out[o - stride + x - bpp] : 0; let v = raw[so + x];
+      if (f === 1) v += a; else if (f === 2) v += b; else if (f === 3) v += (a + b) >> 1; else if (f === 4) { const pp = a + b - c, pa = Math.abs(pp - a), pb = Math.abs(pp - b), pc = Math.abs(pp - c); v += pa <= pb && pa <= pc ? a : (pb <= pc ? b : c); } out[o + x] = v & 255; } }
+  const d16 = new Uint16Array(w * h); for (let i = 0; i < w * h; i++) d16[i] = (out[i * 2] << 8) | out[i * 2 + 1]; return { w, h, data: d16 };
+}
+async function imageGrey(blob, wantCut) { // -> {w,h,data:Float32Array} with values on the cut range (8 or 16 bit)
+  const buf = await blob.arrayBuffer(), p16 = await png16(buf).catch(() => null); const c0 = wantCut ? wantCut[0] : 0, c1 = wantCut ? wantCut[1] : 1;
+  if (p16) { const out = new Float32Array(p16.w * p16.h); for (let i = 0; i < out.length; i++) out[i] = c0 + p16.data[i] / 65535 * (c1 - c0); return { w: p16.w, h: p16.h, data: out }; }
+  const bm = await createImageBitmap(new Blob([buf])), cv = document.createElement('canvas'); cv.width = bm.width; cv.height = bm.height; const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(bm, 0, 0); const id = cx.getImageData(0, 0, cv.width, cv.height).data, out = new Float32Array(cv.width * cv.height);
+  for (let i = 0; i < out.length; i++) out[i] = c0 + id[i * 4] / 255 * (c1 - c0); return { w: cv.width, h: cv.height, data: out };
+}
+async function demTile(k, n) {
+  const key = k + '/' + n; if (DEM.tiles.has(key)) return DEM.tiles.get(key); let t = null;
+  try { const ext = DEM.fmt === 'jpg' ? 'jpg' : DEM.fmt, r = await fetch(DEM.base + '/Norder' + k + '/Dir' + (Math.floor(n / 10000) * 10000) + '/Npix' + n + '.' + ext);
+    if (r.ok) { if (DEM.fmt === 'fits') t = fitsTile(await r.arrayBuffer(), DEM.flipFits); else t = await imageGrey(await r.blob(), DEM.cut || [0, 255]); } } catch (e) { t = null; }
+  if (DEM.tiles.size > 500) DEM.tiles.delete(DEM.tiles.keys().next().value); DEM.tiles.set(key, t); return t;
+}
+// order of the tiles to use when points are `dDeg` apart
+function demTileOrder(dDeg) { const nside = 1.023 / (dDeg * Math.PI / 180), P = Math.ceil(Math.log2(Math.max(1, nside))); return Math.max(0, Math.min(DEM.maxOrder, P - DEM.lw)); }
+async function demEnsure(pts, dDeg, prog) {
+  if (DEM.local) return; const k = demTileOrder(dDeg); DEM.k = k; const need = new Set();
+  for (const p of pts) { if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) continue; need.add(HP.locate(k, DEM.lw, p[0], p[1]).n); }
+  const list = [...need].filter((n) => !DEM.tiles.has(k + '/' + n)); let done = 0, i = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => { while (i < list.length) { const n = list[i++]; await demTile(k, n); done++; if (prog && done % 4 === 0) prog(done, list.length); } }));
+}
+function demRaw(lon, lat) { // elevation in the file's own unit, NaN when unknown
+  if (DEM.local) { const L = DEM.local; let lo = ((lon - L.lon0) % 360 + 360) % 360; const fx = lo / (L.lon1 - L.lon0) * (L.w - 1), fy = (L.lat1 - lat) / (L.lat1 - L.lat0) * (L.h - 1);
+    if (fy < 0 || fy > L.h - 1 || fx < 0 || fx > L.w - 1) return NaN; const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(L.w - 1, x0 + 1), y1 = Math.min(L.h - 1, y0 + 1), ax = fx - x0, ay = fy - y0, d = L.data;
+    return (d[y0 * L.w + x0] * (1 - ax) + d[y0 * L.w + x1] * ax) * (1 - ay) + (d[y1 * L.w + x0] * (1 - ax) + d[y1 * L.w + x1] * ax) * ay; }
+  const q = HP.locate(DEM.k, DEM.lw, lon, lat), t = DEM.tiles.get(DEM.k + '/' + q.n); if (!t) return NaN; return t.data[q.row * t.w + q.col];
+}
+const demKm = (lon, lat) => { const v = demRaw(lon, lat); return Number.isFinite(v) ? v * DEM.toKm : NaN; };
+function demApplyRange() { // range boxes override the 8-bit cut
+  const a = Number($('termin').value), b = Number($('termax').value); if (DEM.kind === 'hips' && DEM.fmt !== 'fits' && Number.isFinite(a) && Number.isFinite(b) && b > a) { if (!DEM.cut || DEM.cut[0] !== a || DEM.cut[1] !== b) { DEM.cut = [a, b]; DEM.tiles.clear(); } }
+  DEM.toKm = $('terunit').value === 'km' ? 1 : 0.001; TER.ver++; hsInvalidate();
+}
+// ---------- UI ----------
+const TER = { ver: 0, body: '' };
+function terRadius() { return PLN_R[PLN.body || TER.body] || 0; }
+addIn('__none__', 'terbox', 'Terrain: height map, sun shading, profile, 3D',
+  '<div class="r2"><select id="terdem" style="flex:1;min-width:0"></select></div><div class="r2"><button id="terfile" style="flex:1" title="Load your own height map: FITS, or a PNG/JPEG covering the whole world">Use my own height map …</button><input id="terfilein" type="file" accept=".fits,.fit,.fts,.png,.jpg,.jpeg,.webp" hidden></div>' +
+  '<div class="r2"><label class="inl">Values in <select id="terunit"><option value="m">metres</option><option value="km">kilometres</option></select></label><label class="inl">8-bit range <input id="termin" type="text" style="width:56px" placeholder="min"> to <input id="termax" type="text" style="width:56px" placeholder="max"></label></div>' +
+  '<div id="terinfo" class="dim">Pick an elevation map of the current world (names with DEM, MOLA, LOLA, elevation, topography …) or load your own.</div>' +
+  '<div style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin-top:8px">Sun shading and colours</div>' +
+  '<label class="inl"><input id="hson" type="checkbox"> Shade the map with the sun</label>' +
+  '<label class="inl">Sun direction <input id="hsaz" type="range" min="0" max="360" value="315" style="flex:1"><span id="hsazv"></span></label>' +
+  '<label class="inl">Sun height <input id="hsalt" type="range" min="3" max="80" value="35" style="flex:1"><span id="hsaltv"></span></label>' +
+  '<label class="inl">Relief ×<input id="hsex" type="range" min="1" max="30" value="4" style="flex:1"><span id="hsexv"></span></label>' +
+  '<label class="inl">Strength <input id="hsop" type="range" min="10" max="100" value="80" style="flex:1"><span id="hsopv"></span></label>' +
+  '<div class="r2"><label class="inl"><input id="hscol" type="checkbox"> Colour by height</label><select id="hscm" style="flex:1"></select></div>' +
+  '<div class="r2"><label class="inl"><input id="hszero" type="checkbox"> zero in the middle</label><label class="inl">contours every <input id="hscont" type="text" value="0" style="width:44px"> m</label></div>' +
+  '<div id="hsleg" style="display:none"></div>' +
+  '<div style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin-top:8px">Profile and 3D</div>' +
+  '<div class="r2"><button id="prfmeas" style="flex:1" title="Use the line you drew with the measure tool">Profile along measure line</button><button id="prfpick" style="flex:1" title="Click two points on the map">Pick two points</button></div>' +
+  '<div class="r2"><button id="t3dpatch" style="flex:1">3D view of this area</button><button id="t3dglobe" style="flex:1">3D globe</button></div>' +
+  '<div class="dim">Shading and profiles use the elevation map above, not the picture you see. Elevation HiPS with 8-bit tiles only keep as much height detail as their range allows; FITS tiles are exact.</div>');
+(function terInit() {
+  const box = $('terbox'); if (!box) return; const pb = $('pane-planets'); pb.appendChild(box); box.open = true;
+  $('hscm').innerHTML = Object.keys(HMAPS).map((k) => '<option>' + k + '</option>').join(''); $('hscm').value = 'viridis';
+  const fillDems = () => {
+    const body = PLN.body; if (!body || TER.body === body + SURVEYS.length) return; TER.body = body + SURVEYS.length; const cur = $('terdem').value, s = $('terdem');
+    s.innerHTML = ''; s.add(new Option(DEM.local ? 'My own height map' : 'Elevation map for ' + plnCap(body) + ' …', '')); SURVEYS.forEach((q, i) => { if (q.body === body && plnElevRe.test(q.n)) s.add(new Option(q.n, String(i))); });
+    if (DEM.local) s.value = ''; else if (cur) s.value = cur;
+  };
+  setInterval(fillDems, 1000);
+  $('terdem').onchange = async () => { const v = $('terdem').value; if (!v) return; $('terinfo').textContent = 'Reading the survey properties …'; try { await demUseHips(SURVEYS[Number(v)]); $('terunit').value = DEM.toKm === 1 ? 'km' : 'm'; if (DEM.cut) { $('termin').value = DEM.cut[0]; $('termax').value = DEM.cut[1]; } $('terinfo').textContent = DEM.name + ': ' + DEM.stats + '.'; TER.ver++; hsInvalidate(); } catch (e) { $('terinfo').textContent = 'Could not use that survey: ' + (e && e.message || e); } };
+  $('terunit').onchange = demApplyRange; $('termin').onchange = demApplyRange; $('termax').onchange = demApplyRange;
+  $('terfile').onclick = () => $('terfilein').click(); $('terfilein').onchange = () => { const f = $('terfilein').files[0]; if (f) demLoadFile(f); $('terfilein').value = ''; };
+})();
+async function demLoadFile(f) {
+  $('terinfo').textContent = 'Reading ' + f.name + ' …';
+  try {
+    let L;
+    if (/\.(fits?|fts)$/i.test(f.name)) { const buf = await f.arrayBuffer(), t = fitsTile(buf, false), u8 = new Uint8Array(buf), hd = {}; let off = 0, end = false;
+      while (!end && off < u8.length) { for (let c = 0; c < 36; c++) { const card = String.fromCharCode.apply(null, u8.subarray(off + c * 80, off + c * 80 + 80)); if (/^END\s/.test(card)) { end = true; break; } if (card[8] === '=') hd[card.slice(0, 8).trim()] = card.slice(10).split('/')[0].trim().replace(/^'|'$/g, '').trim(); } off += 2880; }
+      const cd1 = Number(hd.CDELT1), cd2 = Number(hd.CDELT2), cp1 = Number(hd.CRPIX1 || 1), cp2 = Number(hd.CRPIX2 || 1), cv1 = Number(hd.CRVAL1 || 0), cv2 = Number(hd.CRVAL2 || 0);
+      if (!Number.isFinite(cd1) || !Number.isFinite(cd2)) throw new Error('the FITS header has no CDELT1/CDELT2 (a plain longitude/latitude grid is needed)');
+      const lon0 = cv1 + (1 - cp1) * cd1, lonN = cv1 + (t.w - cp1) * cd1, latA = cv2 + (1 - cp2) * cd2, latB = cv2 + (t.h - cp2) * cd2; const flipLat = cd2 > 0, data = t.data; // FITS row 0 is the first latitude
+      const dd = new Float32Array(data.length); for (let j = 0; j < t.h; j++) { const src = flipLat ? t.h - 1 - j : j; dd.set(data.subarray(src * t.w, src * t.w + t.w), j * t.w); }
+      const lo = Math.min(lon0, lonN), span = t.w * Math.abs(cd1); L = { w: t.w, h: t.h, data: dd, lon0: ((lo % 360) + 360) % 360, lon1: ((lo % 360) + 360) % 360 + (span >= 359 ? 360 : span), lat0: Math.min(latA, latB), lat1: Math.max(latA, latB) }; if (span >= 359) L.w = t.w; $('terunit').value = 'm'; }
+    else { const mn = Number($('termin').value), mx = Number($('termax').value); if (!(mx > mn)) throw new Error('type the height range this image stands for into the min and max boxes first (black = min, white = max)'); const g = await imageGrey(f, [mn, mx]); L = { w: g.w, h: g.h, data: g.data, lon0: 0, lon1: 360, lat0: -90, lat1: 90 }; if (Math.abs(g.w / g.h - 2) > 0.05) throw new Error('the image is not 2:1, so it cannot cover the whole world (longitude 0 to 360, latitude -90 to 90)'); }
+    demClear(); DEM.kind = 'local'; DEM.name = f.name; DEM.local = L; DEM.toKm = $('terunit').value === 'km' ? 1 : 0.001; let lo = Infinity, hi = -Infinity; for (let i = 0; i < L.data.length; i += 7) { const v = L.data[i]; if (Number.isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } }
+    $('terinfo').textContent = f.name + ': ' + L.w + ' × ' + L.h + ' pixels, values ' + lo.toFixed(1) + ' … ' + hi.toFixed(1) + ' (in ' + ($('terunit').value === 'km' ? 'km' : 'metres') + '). Longitude 0–360 east, latitude -90–90 unless the FITS header says otherwise.'; TER.body = ''; TER.ver++; hsInvalidate();
+  } catch (e) { $('terinfo').textContent = 'Could not use that file: ' + (e && e.message || e); }
+}
+// ---------- sun shading / colour by height over the map ----------
+const HS = { sig: '', ver: 0, img: null, W: 0, H: 0, step: 4, busy: false, tm: 0, vlo: 0, vhi: 0, want: '' };
+function hsInvalidate() { HS.sig = ''; HS.ver++; XOV.poke(); }
+const hsOn = () => (($('hson') && $('hson').checked) || ($('hscol') && $('hscol').checked)) && demReady() && PLN.on;
+const viewSig = () => { try { const c = aladin.getRaDec(), f = aladin.getFov(); return [c[0].toFixed(5), c[1].toFixed(5), f[0].toFixed(5), aladin.getRotation().toFixed(3), adiv.clientWidth, adiv.clientHeight, TER.ver].join(','); } catch (e) { return ''; } };
+const gcKm = (a, b, R) => { const d = Math.PI / 180, s1 = Math.sin((b[1] - a[1]) * d / 2), s2 = Math.sin((b[0] - a[0]) * d / 2), h = s1 * s1 + Math.cos(a[1] * d) * Math.cos(b[1] * d) * s2 * s2; return 2 * R * Math.asin(Math.min(1, Math.sqrt(h))); };
+function demRange(vals) {
+  if (DEM.cut && DEM.fmt !== 'fits') return [DEM.cut[0] * DEM.toKm, DEM.cut[1] * DEM.toKm];
+  if (DEM.local && DEM.local.rng) return DEM.local.rng; const v = vals.filter(Number.isFinite).sort((a, b) => a - b); return v.length ? [v[Math.floor(v.length * 0.02)], v[Math.floor(v.length * 0.98)]] : [0, 1];
+}
+async function hsCompute(sig) {
+  HS.busy = true;
+  try {
+    const W = adiv.clientWidth, H = adiv.clientHeight, st = HS.step, nx = Math.ceil(W / st) + 1, ny = Math.ceil(H / st) + 1, lon = new Float64Array(nx * ny), lat = new Float64Array(nx * ny), pts = [];
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { let p = null; try { p = aladin.pix2world(i * st, j * st); } catch (e) { p = null; } const k = j * nx + i; if (p && Number.isFinite(p[0]) && Number.isFinite(p[1])) { lon[k] = ((p[0] % 360) + 360) % 360; lat[k] = p[1]; pts.push([lon[k], lat[k]]); } else lon[k] = NaN; }
+    const dDeg = Math.max(1e-6, aladin.getFov()[0] / W * st); await demEnsure(pts, dDeg);
+    if (viewSig() !== sig) { HS.busy = false; return; }
+    const h = new Float32Array(nx * ny); for (let k = 0; k < h.length; k++) h[k] = Number.isNaN(lon[k]) ? NaN : demKm(lon[k], lat[k]);
+    const R = terRadius() || 1, ex = Number($('hsex').value), az = Number($('hsaz').value) * Math.PI / 180, alt = Number($('hsalt').value) * Math.PI / 180, str = Number($('hsop').value) / 100, shade = $('hson').checked, col = $('hscol').checked;
+    const [lo, hi] = demRange(Array.from(h)); HS.vlo = lo; HS.vhi = hi; const lut = cmapLut($('hscm').value), zero = $('hszero').checked, cont = Number($('hscont').value) / 1000;
+    const lx = Math.sin(az) * Math.cos(alt), ly = Math.cos(az) * Math.cos(alt), lz = Math.sin(alt), out = new Uint8ClampedArray(nx * ny * 4);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const k = j * nx + i, z = h[k]; if (!Number.isFinite(z)) continue; const il = Math.max(0, i - 1), ir = Math.min(nx - 1, i + 1), ju = Math.max(0, j - 1), jd = Math.min(ny - 1, j + 1);
+      const kl = j * nx + il, kr = j * nx + ir, ku = ju * nx + i, kd = jd * nx + i; let g = 0.5;
+      if ([kl, kr, ku, kd].every((q) => Number.isFinite(h[q]))) {
+        const dx = gcKm([lon[kl], lat[kl]], [lon[kr], lat[kr]], R) || 1e-9, dy = gcKm([lon[ku], lat[ku]], [lon[kd], lat[kd]], R) || 1e-9, sx = (h[kr] - h[kl]) / dx * ex, sy = (h[ku] - h[kd]) / dy * ex; // sy: rise towards the top of the screen
+        const nn = Math.sqrt(sx * sx + sy * sy + 1); g = Math.max(0, (-sx * lx - sy * ly + lz) / nn) / Math.max(0.05, lz) * 0.5; }
+      let r, gg, b, a; if (col) { const t = Math.round(cmapT(z, lo, hi, zero) * 255); r = lut[t * 3]; gg = lut[t * 3 + 1]; b = lut[t * 3 + 2]; const f = shade ? Math.min(1.35, 0.3 + g * 1.4) : 1; r *= f; gg *= f; b *= f; a = str; }
+      else if (g < 0.5) { r = gg = b = 0; a = (0.5 - g) * 2 * str; } else { r = gg = b = 255; a = (g - 0.5) * 2 * str * 0.7; }
+      if (cont > 0) { const c0 = Math.floor(z / cont), nb = Math.floor(h[kr] / cont) !== c0 || Math.floor(h[kd] / cont) !== c0; if (nb) { r = gg = b = 0; a = Math.max(a, 0.7); } }
+      const o = k * 4; out[o] = r; out[o + 1] = gg; out[o + 2] = b; out[o + 3] = a * 255; }
+    const cv = document.createElement('canvas'); cv.width = nx; cv.height = ny; cv.getContext('2d').putImageData(new ImageData(out, nx, ny), 0, 0); HS.img = cv; HS.sig = sig; HS.W = nx * st; HS.H = ny * st; hsLegend(); XOV.poke();
+  } catch (e) { msg('Sun shading problem: ' + (e && e.message || e)); } finally { HS.busy = false; }
+}
+function hsLegend() {
+  const el = $('hsleg'); if (!$('hscol').checked) { el.style.display = 'none'; return; } el.style.display = 'block'; const lut = cmapLut($('hscm').value), zero = $('hszero').checked, lo = HS.vlo, hi = HS.vhi;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 12; const x = c.getContext('2d'), id = x.createImageData(256, 1);
+  for (let i = 0; i < 256; i++) { let z = lo + (hi - lo) * i / 255; if (zero && lo < 0 && hi > 0) z = i < 128 ? lo * (1 - i / 127.5) : hi * ((i - 128) / 127); const t = Math.round(cmapT(z, lo, hi, zero) * 255); id.data.set([lut[t * 3], lut[t * 3 + 1], lut[t * 3 + 2], 255], i * 4); }
+  x.putImageData(id, 0, 0); x.drawImage(c, 0, 0, 256, 1, 0, 0, 256, 12); const f = (v) => (Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(1)) + ' km';
+  el.innerHTML = '<img style="width:100%;height:12px;border-radius:3px;image-rendering:auto" alt="">' + '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--dim)"><span>' + f(lo) + '</span><span>' + (zero && lo < 0 && hi > 0 ? '0' : '') + '</span><span>' + f(hi) + '</span></div>'; el.querySelector('img').src = c.toDataURL();
+}
+XOV.add({ name: 'terrain shading', z: 2, active: hsOn, sig: () => HS.ver + '|' + (HS.sig === viewSig() ? 1 : 0),
+  draw(ctx, W, H) { const s = viewSig(); if (HS.sig === s && HS.img) { ctx.imageSmoothingEnabled = true; ctx.drawImage(HS.img, 0, 0, HS.W, HS.H); return; } clearTimeout(HS.tm); HS.tm = setTimeout(() => { if (!HS.busy && hsOn()) hsCompute(viewSig()); else if (hsOn()) { HS.tm = setTimeout(() => XOV.poke(), 300); } }, 350); } });
+['hson', 'hscol', 'hscm', 'hszero', 'hscont', 'hsaz', 'hsalt', 'hsex', 'hsop'].forEach((id) => { const e = $(id); e.addEventListener('input', () => { for (const k of ['az', 'alt', 'ex', 'op']) { const v = $('hs' + k + 'v'); if (v) v.textContent = $('hs' + k).value + (k === 'az' || k === 'alt' ? '°' : (k === 'op' ? '%' : '')); } hsInvalidate(); }); e.dispatchEvent(new Event('input')); });
+// ---------- profile ----------
+const PRF = { line: null, pick: 0, pts: [] };
+function gcPoints(a, b, n) { const d = Math.PI / 180, v = (p) => [Math.cos(p[1] * d) * Math.cos(p[0] * d), Math.cos(p[1] * d) * Math.sin(p[0] * d), Math.sin(p[1] * d)], A = v(a), B = v(b), dot = Math.min(1, Math.max(-1, A[0] * B[0] + A[1] * B[1] + A[2] * B[2])), om = Math.acos(dot), out = [];
+  for (let i = 0; i <= n; i++) { const t = i / n, s = Math.sin(om) || 1e-12, k1 = om < 1e-9 ? 1 - t : Math.sin((1 - t) * om) / s, k2 = om < 1e-9 ? t : Math.sin(t * om) / s, x = A[0] * k1 + B[0] * k2, y = A[1] * k1 + B[1] * k2, z = A[2] * k1 + B[2] * k2; out.push([((Math.atan2(y, x) / d) + 360) % 360, Math.asin(Math.max(-1, Math.min(1, z / Math.hypot(x, y, z)))) / d]); } return out; }
+async function prfRun(line) {
+  if (!demReady()) { msg('Pick an elevation map first (Planets > Terrain).'); return; } const R = terRadius(); if (!R) { msg('Turn on the planetary mode and choose a world first.'); return; }
+  PRF.line = line; XOV.poke(); const pts = []; let tot = 0; for (let i = 0; i + 1 < line.length; i++) { const seg = gcKm(line[i], line[i + 1], R), n = Math.max(2, Math.min(400, Math.round(seg / 0.01 > 400 ? 400 : seg / 0.01))); const g = gcPoints(line[i], line[i + 1], Math.max(8, Math.min(400, n))); g.forEach((p, j) => { if (i && !j) return; pts.push(p); }); tot += seg; }
+  const dDeg = tot / R * 180 / Math.PI / Math.max(1, pts.length); await demEnsure(pts, dDeg); const dist = [0], h = []; for (let i = 0; i < pts.length; i++) { if (i) dist.push(dist[i - 1] + gcKm(pts[i - 1], pts[i], R)); h.push(demKm(pts[i][0], pts[i][1]) * 1000); }
+  const ok = h.filter(Number.isFinite); if (ok.length < 2) { msg('No elevation data along that line.'); return; }
+  const m = x17Modal('prfm', 'Elevation profile'); m.hidden = false; const bd = m.querySelector('.bd'); bd.innerHTML = '<canvas id="prfcv" style="width:100%;height:300px;background:var(--bg2,transparent);border-radius:8px"></canvas><div id="prfst" class="dim" style="margin-top:8px"></div><div class="r2" style="margin-top:8px"><button id="prfcsv">Copy CSV</button><button id="prfsave">Save as PNG</button><button id="prfrm">Remove line from map</button></div>';
+  let up = 0, dn = 0, last = null; h.forEach((v) => { if (!Number.isFinite(v)) return; if (last !== null) { const d = v - last; if (d > 0) up += d; else dn -= d; } last = v; });
+  const mn = Math.min(...ok), mx = Math.max(...ok), avg = ok.reduce((a, b) => a + b, 0) / ok.length; $('prfst').textContent = 'Length ' + tot.toFixed(tot < 10 ? 2 : 1) + ' km on ' + plnCap(PLN.body) + ' · lowest ' + mn.toFixed(0) + ' m · highest ' + mx.toFixed(0) + ' m · mean ' + avg.toFixed(0) + ' m · climb ' + up.toFixed(0) + ' m, descent ' + dn.toFixed(0) + ' m (' + DEM.name + ')';
+  const draw = (hov) => { const cv = $('prfcv'), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, hh = cv.clientHeight; cv.width = w * dpr; cv.height = hh * dpr; const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); const css = getComputedStyle(document.body), tx = css.getPropertyValue('--txt') || '#ddd', dm = css.getPropertyValue('--dim') || '#999';
+    const L = 56, Rr = 12, T = 12, B = 28, pw = w - L - Rr, ph = hh - T - B, pad = (mx - mn) * 0.08 || 1, y0 = mn - pad, y1 = mx + pad, X = (d) => L + d / (dist[dist.length - 1] || 1) * pw, Y = (v) => T + (1 - (v - y0) / (y1 - y0)) * ph; c.font = '11px system-ui'; c.strokeStyle = 'rgba(128,128,128,.25)'; c.fillStyle = dm;
+    for (let i = 0; i <= 4; i++) { const v = y0 + (y1 - y0) * i / 4, y = Y(v); c.beginPath(); c.moveTo(L, y); c.lineTo(w - Rr, y); c.stroke(); c.textAlign = 'right'; c.textBaseline = 'middle'; c.fillText(v.toFixed(0) + ' m', L - 6, y); }
+    for (let i = 0; i <= 5; i++) { const d = (dist[dist.length - 1]) * i / 5; c.textAlign = 'center'; c.textBaseline = 'top'; c.fillText(d.toFixed(d < 10 ? 2 : 1) + ' km', X(d), hh - B + 8); }
+    const g = c.createLinearGradient(0, T, 0, T + ph); g.addColorStop(0, 'rgba(255,170,60,.55)'); g.addColorStop(1, 'rgba(255,170,60,.05)'); c.beginPath(); let st = false; const poly = []; h.forEach((v, i) => { if (!Number.isFinite(v)) { st = false; return; } poly.push([X(dist[i]), Y(v)]); c.lineTo(X(dist[i]), Y(v)); }); if (poly.length) { c.lineTo(poly[poly.length - 1][0], T + ph); c.lineTo(poly[0][0], T + ph); c.closePath(); c.fillStyle = g; c.fill(); }
+    c.beginPath(); poly.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]))); c.strokeStyle = '#ffb347'; c.lineWidth = 2; c.stroke();
+    if (hov !== undefined && Number.isFinite(h[hov])) { const px = X(dist[hov]), py = Y(h[hov]); c.strokeStyle = 'rgba(128,128,128,.6)'; c.lineWidth = 1; c.beginPath(); c.moveTo(px, T); c.lineTo(px, T + ph); c.stroke(); c.fillStyle = '#ffb347'; c.beginPath(); c.arc(px, py, 4, 0, 7); c.fill(); const t = dist[hov].toFixed(2) + ' km · ' + h[hov].toFixed(0) + ' m · ' + pts[hov][0].toFixed(3) + '°E ' + pts[hov][1].toFixed(3) + '°'; c.font = '600 12px system-ui'; const tw = c.measureText(t).width + 12, bx = Math.min(Math.max(L, px - tw / 2), w - Rr - tw); c.fillStyle = 'rgba(0,0,0,.75)'; c.fillRect(bx, T + 2, tw, 20); c.fillStyle = '#fff'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(t, bx + 6, T + 12); PRF.hov = hov; } };
+  draw(); $('prfcv').onpointermove = (e) => { const r = e.target.getBoundingClientRect(), f = (e.clientX - r.left - 56) / (r.width - 68), i = Math.max(0, Math.min(dist.length - 1, Math.round(f * (dist.length - 1)))); draw(i); };
+  $('prfcsv').onclick = () => cpq('distance_km,lon_deg,lat_deg,elevation_m\n' + pts.map((p, i) => dist[i].toFixed(4) + ',' + p[0].toFixed(5) + ',' + p[1].toFixed(5) + ',' + (Number.isFinite(h[i]) ? h[i].toFixed(1) : '')).join('\n'), 'the profile table');
+  $('prfsave').onclick = () => { const a = document.createElement('a'); a.href = $('prfcv').toDataURL('image/png'); a.download = 'hipsdeck-profile-' + (PLN.body || 'world') + '.png'; a.click(); }; $('prfrm').onclick = () => { PRF.line = null; XOV.poke(); };
+  PRF.last = { pts, dist, h };
+}
+XOV.add({ name: 'profile line', z: 6, active: () => !!PRF.line, sig: () => PRF.line ? PRF.line.length + ':' + PRF.line[0] : '', draw(ctx, W, H) { const l = PRF.line; ctx.lineWidth = 2.5; ctx.strokeStyle = '#ffb347'; ctx.beginPath(); let pen = false; for (let i = 0; i + 1 < l.length; i++) { gcPoints(l[i], l[i + 1], 60).forEach((p) => { const q = xProj(p[0], p[1]); if (!q) { pen = false; return; } if (pen) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); pen = true; }); pen = false; } ctx.stroke(); l.forEach((p, i) => { const q = xProj(p[0], p[1]); if (q) { ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(q[0], q[1], 4, 0, 7); ctx.fill(); } }); } });
+$('prfmeas').onclick = () => { const p = meas.pts.map((q) => [((q[0] % 360) + 360) % 360, q[1]]); if (p.length < 2) { msg('Draw a line with the measure tool first (two or more points).'); return; } prfRun(p); };
+$('prfpick').onclick = () => { PRF.pick = 2; PRF.pts = []; PRF.line = null; XOV.poke(); msg('Click the start and then the end of the profile on the map.'); };
+(function () { let s0 = null; adiv.addEventListener('pointerdown', (e) => { s0 = PRF.pick && e.button === 0 ? { x: e.clientX, y: e.clientY, t: Date.now() } : null; }, true);
+  adiv.addEventListener('pointerup', (e) => { if (!PRF.pick || !s0) return; const a = s0; s0 = null; if (Math.hypot(e.clientX - a.x, e.clientY - a.y) > 6 || Date.now() - a.t > 700) return; const sky = skyAt(e.clientX, e.clientY); if (!sky) return; e.stopPropagation(); PRF.pts.push([((sky.ra % 360) + 360) % 360, sky.dec]); PRF.pick--; PRF.line = PRF.pts.slice(); XOV.poke(); if (!PRF.pick) { prfRun(PRF.pts.slice()); } else msg('Now click the end point.'); }, true); })();
+// ===== Multi-catalogue cross-match =====
+const XM = { res: null, ver: 0, a: '', radius: 2 };
+function xmIdOf(r) { for (const k of ['name', 'main_id', 'MAIN_ID', 'id', 'objectId', 'oid', 'source_id', 'Source', 'designation', 'objname']) { const v = r && r[k]; if (v !== undefined && v !== null && v !== '') return String(v); } return ''; }
+function xmCatalogues() {
+  const L = [], add = (key, label, rows) => { rows = rows.filter((r) => Number.isFinite(r.ra) && Number.isFinite(r.dec)); if (rows.length) L.push({ key, label, rows }); };
+  try { add('simbad', 'SIMBAD', (simbadCat.sources || []).map((s) => ({ ra: s.ra, dec: s.dec, id: xmIdOf(s.data), data: s.data || {} }))); } catch (e) { /* none */ }
+  try { add('gaia', 'Gaia ' + (G4REL().label || ''), G4.rows.map((s) => ({ ra: s.ra, dec: s.dec, id: String(s.source_id || ''), data: s }))); } catch (e) { /* none */ }
+  try { add('ned', 'NED', NED.rows.map((s) => ({ ra: Number(s.ra), dec: Number(s.dec), id: xmIdOf(s), data: s }))); } catch (e) { /* none */ }
+  try { add('alerts', 'Alerts (ALeRCE/Fink)', AL2.rows.map((s) => ({ ra: Number(s.ra), dec: Number(s.dec), id: xmIdOf(s), data: s }))); } catch (e) { /* none */ }
+  try { add('samp', 'SAMP table', SP.tab.map((s) => ({ ra: s.ra, dec: s.dec, id: s.name || '', data: s }))); } catch (e) { /* none */ }
+  try { vizCats.forEach((cat, table) => { const rows = VIZF.list(table).map((s) => ({ ra: Number(s.ra), dec: Number(s.dec), id: xmIdOf(s.data), data: s.data || {} })); add('viz:' + table, 'VizieR ' + table, rows); }); } catch (e) { /* none */ }
+  return L;
+}
+function xmRun(cats, aKey, radArcsec) {
+  const A = cats.find((c) => c.key === aKey), others = cats.filter((c) => c.key !== aKey); if (!A || !others.length) return null; const rd = radArcsec / 3600, cell = Math.max(rd * 2, 1 / 3600), idx = others.map((c) => { const m = new Map(); c.rows.forEach((r, i) => { const k = Math.floor(r.dec / cell) + ',' + Math.floor(r.ra / cell); (m.get(k) || m.set(k, []).get(k)).push(i); }); return m; });
+  const rows = A.rows.map((a) => { const hits = others.map((c, ci) => { const cd = Math.cos(a.dec * Math.PI / 180), span = Math.ceil(1 + rd / (cell * Math.max(0.05, cd))), jy = Math.floor(a.dec / cell), jx = Math.floor(a.ra / cell); let best = null;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -span; dx <= span; dx++) { const l = idx[ci].get((jy + dy) + ',' + (jx + dx)); if (!l) continue; for (const i of l) { const b = c.rows[i], s = angSepDeg([a.ra, a.dec], [b.ra, b.dec]) * 3600; if (s <= radArcsec && (!best || s < best.sep)) best = { sep: s, row: b }; } } return best; }); return { a, hits }; });
+  return { A, others, rows, radius: radArcsec, nMatch: rows.filter((r) => r.hits.some(Boolean)).length };
+}
+function xmCsv(res) {
+  const q = (v) => { v = v === undefined || v === null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }; const head = ['ra_deg', 'dec_deg', res.A.label.replace(/\W+/g, '_') + '_id'], ex = [];
+  res.others.forEach((c) => { const n = c.label.replace(/\W+/g, '_'); head.push(n + '_id', n + '_sep_arcsec', n + '_ra_deg', n + '_dec_deg'); }); head.push('n_matches');
+  const body = res.rows.map((r) => { const o = [r.a.ra.toFixed(7), r.a.dec.toFixed(7), r.a.id]; r.hits.forEach((h) => { o.push(h ? h.row.id : '', h ? h.sep.toFixed(3) : '', h ? h.row.ra.toFixed(7) : '', h ? h.row.dec.toFixed(7) : ''); }); o.push(r.hits.filter(Boolean).length); return o.map(q).join(','); }); void ex; return head.map(q).join(',') + '\n' + body.join('\n');
+}
+function xmVot(res) {
+  const esc = (s) => String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c])), cols = ['ra_deg', 'dec_deg', 'id']; res.others.forEach((c) => { const n = c.label.replace(/\W+/g, '_'); cols.push(n + '_id', n + '_sep_arcsec'); });
+  const f = cols.map((c, i) => '<FIELD name="' + c + '" datatype="' + (i < 2 || /sep/.test(c) ? 'double' : 'char') + (i < 2 || /sep/.test(c) ? '"' : '" arraysize="*"') + (i === 0 ? ' ucd="pos.eq.ra;meta.main" unit="deg"' : i === 1 ? ' ucd="pos.eq.dec;meta.main" unit="deg"' : '') + '/>').join('');
+  const t = res.rows.map((r) => '<TR><TD>' + r.a.ra + '</TD><TD>' + r.a.dec + '</TD><TD>' + esc(r.a.id) + '</TD>' + r.hits.map((h) => '<TD>' + (h ? esc(h.row.id) : '') + '</TD><TD>' + (h ? h.sep : 'NaN') + '</TD>').join('') + '</TR>').join('');
+  return '<?xml version="1.0"?><VOTABLE version="1.3" xmlns="http://www.ivoa.net/xml/VOTable/v1.3"><RESOURCE><TABLE name="hipsdeck_xmatch">' + f + '<DATA><TABLEDATA>' + t + '</TABLEDATA></DATA></TABLE></RESOURCE></VOTABLE>';
+}
+addIn('Archives', 'xmbox', 'Cross-match catalogues',
+  '<div class="dim">Match everything you have plotted (SIMBAD, Gaia, NED, alerts, VizieR tables, SAMP table) against one chosen list.</div><div class="r2"><label class="inl">Match against <select id="xma" style="flex:1;min-width:0"></select></label></div>' +
+  '<div class="r2"><label class="inl">Radius <input id="xmr" type="number" min="0.1" max="60" step="0.1" value="2" style="width:64px">″</label><button id="xmgo" style="flex:1">Cross-match</button><button id="xmclr">Clear</button></div>' +
+  '<div id="xminfo" class="dim">Load at least two catalogues first.</div><div class="r2"><button id="xmtab">Show table</button><button id="xmcsv">Save CSV</button><button id="xmsamp">Send to TOPCAT</button></div>');
+function xmFill() { const cats = xmCatalogues(), s = $('xma'), cur = s.value, sig = cats.map((c) => c.key + c.rows.length).join('|'); if (s.dataset.sig === sig) return; s.dataset.sig = sig; s.innerHTML = cats.map((c) => '<option value="' + c.key + '">' + c.label + ' (' + c.rows.length + ')</option>').join(''); if (cats.some((c) => c.key === cur)) s.value = cur; $('xminfo').textContent = cats.length < 2 ? 'Load at least two catalogues first (you have ' + cats.length + ').' : cats.length + ' catalogues available.'; }
+setInterval(xmFill, 1500); xmFill();
+$('xmgo').onclick = () => { const cats = xmCatalogues(), r = Math.min(60, Math.max(0.1, Number($('xmr').value) || 2)); const res = xmRun(cats, $('xma').value, r); if (!res) { $('xminfo').textContent = 'Need at least two loaded catalogues.'; return; } XM.res = res; XM.ver++; XOV.poke(); $('xminfo').textContent = res.nMatch + ' of ' + res.rows.length + ' ' + res.A.label + ' sources have a counterpart within ' + r + '″ in ' + res.others.map((c, i) => c.label + ' (' + res.rows.filter((q) => q.hits[i]).length + ')').join(', ') + '.'; };
+$('xmclr').onclick = () => { XM.res = null; XM.ver++; XOV.poke(); $('xminfo').textContent = 'Cleared.'; };
+function xmDownload(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+$('xmcsv').onclick = () => { if (!XM.res) { msg('Run the cross-match first.'); return; } xmDownload('hipsdeck-xmatch.csv', xmCsv(XM.res), 'text/csv'); };
+$('xmtab').onclick = () => { if (!XM.res) { msg('Run the cross-match first.'); return; } const r = XM.res, m = x17Modal('xmm', 'Cross-match result'); m.hidden = false; m.querySelector('.bd').innerHTML = '<div style="overflow:auto;max-height:70vh"><table class="xmt" style="border-collapse:collapse;width:100%;font-size:12px"><thead><tr><th>' + r.A.label + '</th><th>RA</th><th>Dec</th>' + r.others.map((c) => '<th>' + c.label + '</th><th>sep ″</th>').join('') + '</tr></thead><tbody>' + r.rows.slice(0, 1000).map((q) => '<tr style="' + (q.hits.some(Boolean) ? '' : 'opacity:.55') + '"><td>' + (q.a.id || '') + '</td><td>' + q.a.ra.toFixed(5) + '</td><td>' + q.a.dec.toFixed(5) + '</td>' + q.hits.map((h) => '<td>' + (h ? h.row.id : '–') + '</td><td>' + (h ? h.sep.toFixed(2) : '') + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' + (r.rows.length > 1000 ? '<div class="dim">First 1000 rows shown; the CSV has all ' + r.rows.length + '.</div>' : ''); m.querySelectorAll('td,th').forEach((c) => { c.style.padding = '3px 8px'; c.style.borderBottom = '1px solid var(--line)'; c.style.textAlign = 'left'; }); };
+$('xmsamp').onclick = async () => { if (!XM.res) { msg('Run the cross-match first.'); return; } if (!SP.key) { msg('Connect to a SAMP hub first (Advanced > SAMP bridge). Saving a CSV works without it.'); return; }
+  try { await xrCall('samp.webhub.notifyAll', [SP.key, { 'samp.mtype': 'table.load.votable', 'samp.params': { url: 'data:application/x-votable+xml;base64,' + btoa(unescape(encodeURIComponent(xmVot(XM.res)))), name: 'HiPSDeck cross-match' } }]); spLog('sent cross-match table (' + XM.res.rows.length + ' rows)'); msg('Sent the cross-match to the SAMP hub. If TOPCAT does not show it, save the CSV and load that.'); } catch (e) { msg('SAMP send failed: ' + (e && e.message || e) + '. Save the CSV instead.'); } };
+XOV.add({ name: 'cross-match', z: 7, active: () => !!XM.res, sig: () => XM.ver, draw(ctx) { const r = XM.res; ctx.lineWidth = 1.6; for (const q of r.rows) { const p = xProj(q.a.ra, q.a.dec); if (!p) continue; const hit = q.hits.some(Boolean);
+    if (hit) { ctx.strokeStyle = '#4cff9a'; ctx.beginPath(); ctx.arc(p[0], p[1], 9, 0, 7); ctx.stroke(); q.hits.forEach((h) => { if (!h) return; const b = xProj(h.row.ra, h.row.dec); if (b) { ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.fillStyle = '#4cff9a'; ctx.fillRect(b[0] - 2, b[1] - 2, 4, 4); } }); }
+    else { ctx.strokeStyle = '#ff5c5c'; ctx.beginPath(); ctx.moveTo(p[0] - 5, p[1] - 5); ctx.lineTo(p[0] + 5, p[1] + 5); ctx.moveTo(p[0] + 5, p[1] - 5); ctx.lineTo(p[0] - 5, p[1] + 5); ctx.stroke(); } } } });
+// ===== 3D terrain: mesh building, WebGL viewer, OBJ / GLB export =====
+const T3 = { mesh: null, mode: 'patch', tex: null, gl: null, yaw: -0.6, pitch: 0.9, dist: 2.2, pan: [0, 0], raf: 0, busy: false };
+const v3 = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], norm: (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; } };
+const sph = (lon, lat, r) => { const d = Math.PI / 180, cl = Math.cos(lat * d); return [r * cl * Math.cos(lon * d), r * cl * Math.sin(lon * d), r * Math.sin(lat * d)]; };
+function t3Rng(hArr) { const r = demRange(Array.from(hArr)); return r; }
+// mesh = { nx, ny, lon[], lat[], h[] (km), kind:'patch'|'globe', R, uv? , frame? }
+async function t3BuildPatch(cols) {
+  const W = adiv.clientWidth, H = adiv.clientHeight, nx = cols, ny = Math.max(2, Math.round(cols * H / W)), lon = new Float64Array(nx * ny), lat = new Float64Array(nx * ny), pts = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const p = aladin.pix2world(i / (nx - 1) * W, j / (ny - 1) * H); if (!p || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) throw new Error('part of the view is outside the planet. Zoom in until the whole map is on the surface.'); const k = j * nx + i; lon[k] = ((p[0] % 360) + 360) % 360; lat[k] = p[1]; pts.push([lon[k], lat[k]]); }
+  await demEnsure(pts, aladin.getFov()[0] / (nx - 1)); const h = new Float32Array(nx * ny); let n = 0, sum = 0; for (let k = 0; k < h.length; k++) { h[k] = demKm(lon[k], lat[k]); if (Number.isFinite(h[k])) { n++; sum += h[k]; } }
+  if (!n) throw new Error('the elevation map has no data here.'); const mean = sum / n, miss = h.length - n; for (let k = 0; k < h.length; k++) if (!Number.isFinite(h[k])) h[k] = mean;
+  let tex = null; try { tex = await grabView(200); } catch (e) { tex = null; } const cen = pts[Math.floor(ny / 2) * nx + Math.floor(nx / 2)];
+  return { kind: 'patch', nx, ny, lon, lat, h, R: terRadius(), cen, tex, miss, W, H };
+}
+async function t3BuildGlobe(nlon) {
+  const nlat = nlon / 2, pts = []; for (let j = 1; j < nlat; j++) for (let i = 0; i < nlon; i++) pts.push([i * 360 / nlon, 90 - j * 180 / nlat]); pts.push([0, 90], [0, -90]); await demEnsure(pts, 360 / nlon);
+  const nv = nlon * (nlat - 1) + 2, lon = new Float64Array(nv), lat = new Float64Array(nv), h = new Float32Array(nv); let q = 0, n = 0, sum = 0; const put = (lo, la) => { lon[q] = lo; lat[q] = la; const v = demKm(lo, la); h[q] = v; if (Number.isFinite(v)) { n++; sum += v; } q++; };
+  put(0, 90); for (let j = 1; j < nlat; j++) for (let i = 0; i < nlon; i++) put(i * 360 / nlon, 90 - j * 180 / nlat); put(0, -90); if (!n) throw new Error('the elevation map has no data.'); const mean = sum / n; let miss = 0; for (let k = 0; k < nv; k++) if (!Number.isFinite(h[k])) { h[k] = mean; miss++; }
+  return { kind: 'globe', nlon, nlat, lon, lat, h, R: terRadius(), miss };
+}
+// positions for the current exaggeration, local frame (x east, y north, z up for patches; planet frame for globes), in km
+function t3Geometry(m, ex, base) {
+  const R = m.R, nv = m.h.length, P = new Float32Array(nv * 3); let cx = null, E, N, U;
+  if (m.kind === 'patch') { const c = sph(m.cen[0], m.cen[1], 1), up = c; E = v3.norm(v3.cross([0, 0, 1], up)); if (Math.abs(up[2]) > 0.9999) E = [1, 0, 0]; N = v3.cross(up, E); U = up; cx = sph(m.cen[0], m.cen[1], R); }
+  for (let k = 0; k < nv; k++) { const p = sph(m.lon[k], m.lat[k], R + m.h[k] * ex); if (m.kind === 'patch') { const d = v3.sub(p, cx); P[k * 3] = v3.dot(d, E); P[k * 3 + 1] = v3.dot(d, N); P[k * 3 + 2] = v3.dot(d, U); } else { P[k * 3] = p[0]; P[k * 3 + 1] = p[1]; P[k * 3 + 2] = p[2]; } }
+  let idx = [], nx = m.nx, ny = m.ny, nvTop = nv, bottom = null;
+  if (m.kind === 'patch') { for (let j = 0; j + 1 < ny; j++) for (let i = 0; i + 1 < nx; i++) { const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1; idx.push(a, b, d, a, d, c); } // screen rows run top to bottom, so this winding faces the sky (flipped below if needed)
+    let z0 = Infinity; for (let k = 0; k < nv; k++) z0 = Math.min(z0, P[k * 3 + 2]); m.flip = false; // decide the facing from one triangle
+    { const a = idx[0], b = idx[1], c = idx[2], A = [P[a * 3], P[a * 3 + 1], P[a * 3 + 2]], B = [P[b * 3], P[b * 3 + 1], P[b * 3 + 2]], C = [P[c * 3], P[c * 3 + 1], P[c * 3 + 2]]; if (v3.cross(v3.sub(B, A), v3.sub(C, A))[2] < 0) for (let t = 0; t < idx.length; t += 3) { const s = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = s; } }
+    if (base && base.on) { const zb = z0 - base.thick, ring = []; for (let i = 0; i < nx - 1; i++) ring.push(i); for (let j = 0; j < ny - 1; j++) ring.push(j * nx + nx - 1); for (let i = nx - 1; i > 0; i--) ring.push((ny - 1) * nx + i); for (let j = ny - 1; j > 0; j--) ring.push(j * nx);
+      { let ar = 0; for (let q = 0; q < ring.length; q++) { const p = ring[q], r = ring[(q + 1) % ring.length]; ar += P[p * 3] * P[r * 3 + 1] - P[r * 3] * P[p * 3 + 1]; } if (ar < 0) ring.reverse(); }
+      const L = ring.length, PP = new Float32Array((nv + L + 1) * 3); PP.set(P); let sx = 0, sy = 0; ring.forEach((r, q) => { PP[(nv + q) * 3] = P[r * 3]; PP[(nv + q) * 3 + 1] = P[r * 3 + 1]; PP[(nv + q) * 3 + 2] = zb; sx += P[r * 3]; sy += P[r * 3 + 1]; }); const cI = nv + L; PP[cI * 3] = sx / L; PP[cI * 3 + 1] = sy / L; PP[cI * 3 + 2] = zb;
+      // the top boundary is traversed so that the top triangles use each boundary edge in the direction opposite to the wall
+      for (let q = 0; q < L; q++) { const t0 = ring[q], t1 = ring[(q + 1) % L], b0 = nv + q, b1 = nv + (q + 1) % L; idx.push(t1, t0, b0, t1, b0, b1); idx.push(cI, b1, b0); } m.base = { ringLen: L }; bottom = cI; return { P: PP, idx, nTop: nv, bottomCenter: bottom, ring, E, N, U }; } }
+  else { const nl = m.nlon, nla = m.nlat, ring = (j) => 1 + (j - 1) * nl; for (let i = 0; i < nl; i++) { const i2 = (i + 1) % nl; idx.push(0, ring(1) + i2, ring(1) + i); }
+    for (let j = 1; j + 1 < nla; j++) for (let i = 0; i < nl; i++) { const i2 = (i + 1) % nl, a = ring(j) + i, b = ring(j) + i2, c = ring(j + 1) + i, d = ring(j + 1) + i2; idx.push(a, b, d, a, d, c); } const S = nv - 1; for (let i = 0; i < nl; i++) { const i2 = (i + 1) % nl; idx.push(S, ring(nla - 1) + i, ring(nla - 1) + i2); }  for (let t = 0; t < idx.length; t += 3) { const q = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = q; } }
+  return { P, idx, nTop: nvTop, E, N, U };
+}
+function t3Normals(P, idx) { const N = new Float32Array(P.length); for (let t = 0; t < idx.length; t += 3) { const a = idx[t], b = idx[t + 1], c = idx[t + 2], A = [P[a * 3], P[a * 3 + 1], P[a * 3 + 2]], B = [P[b * 3], P[b * 3 + 1], P[b * 3 + 2]], C = [P[c * 3], P[c * 3 + 1], P[c * 3 + 2]], n = v3.cross(v3.sub(B, A), v3.sub(C, A)); for (const q of [a, b, c]) { N[q * 3] += n[0]; N[q * 3 + 1] += n[1]; N[q * 3 + 2] += n[2]; } } for (let k = 0; k < N.length; k += 3) { const l = Math.hypot(N[k], N[k + 1], N[k + 2]) || 1; N[k] /= l; N[k + 1] /= l; N[k + 2] /= l; } return N; }
+function t3Colours(m, nTotal, geo) { const [lo, hi] = demRange(Array.from(m.h).map((v) => v)), lut = cmapLut($('t3cm').value), zero = $('t3zero').checked, C = new Uint8Array(nTotal * 4); for (let k = 0; k < nTotal; k++) { let z; if (k < m.h.length) z = m.h[k]; else z = lo; const t = Math.round(cmapT(z, lo, hi, zero) * 255); C[k * 4] = lut[t * 3]; C[k * 4 + 1] = lut[t * 3 + 1]; C[k * 4 + 2] = lut[t * 3 + 2]; C[k * 4 + 3] = 255; if (k >= m.h.length) { C[k * 4] = 110; C[k * 4 + 1] = 110; C[k * 4 + 2] = 118; } } return C; }
+function t3UV(m, geo) { const U = new Float32Array((geo ? geo.P.length / 3 : m.h.length) * 2); for (let j = 0; j < m.ny; j++) for (let i = 0; i < m.nx; i++) { const k = j * m.nx + i; U[k * 2] = i / (m.nx - 1); U[k * 2 + 1] = j / (m.ny - 1); } if (geo && geo.ring) { const nv = m.h.length; geo.ring.forEach((r, q) => { U[(nv + q) * 2] = U[r * 2]; U[(nv + q) * 2 + 1] = U[r * 2 + 1]; }); const c = geo.ring[0]; U[(geo.P.length / 3 - 1) * 2] = U[c * 2]; U[(geo.P.length / 3 - 1) * 2 + 1] = U[c * 2 + 1]; } return U; }
+// ---- OBJ ----
+function t3Obj(m, geo, C, units) { const s = units === 'm' ? 1000 : 1, P = geo.P, n = P.length / 3, out = ['# HiPSDeck terrain export', '# ' + (m.kind === 'patch' ? 'patch' : 'globe') + ' of ' + plnCap(PLN.body) + ', 1 unit = 1 ' + (units === 'm' ? 'metre' : 'kilometre') + ', vertical exaggeration ×' + $('t3ex').value, '# vertex colours follow the x y z values (r g b, 0-1)', 'o hipsdeck_terrain'];
+  for (let k = 0; k < n; k++) out.push('v ' + (P[k * 3] * s).toFixed(4) + ' ' + (P[k * 3 + 2] * s).toFixed(4) + ' ' + (-P[k * 3 + 1] * s).toFixed(4) + ' ' + (C[k * 4] / 255).toFixed(3) + ' ' + (C[k * 4 + 1] / 255).toFixed(3) + ' ' + (C[k * 4 + 2] / 255).toFixed(3));
+  const nn = t3Normals(P, geo.idx); for (let k = 0; k < n; k++) out.push('vn ' + nn[k * 3].toFixed(4) + ' ' + nn[k * 3 + 2].toFixed(4) + ' ' + (-nn[k * 3 + 1]).toFixed(4)); out.push('s 1'); const I = geo.idx; for (let t = 0; t < I.length; t += 3) out.push('f ' + (I[t] + 1) + '//' + (I[t] + 1) + ' ' + (I[t + 1] + 1) + '//' + (I[t + 1] + 1) + ' ' + (I[t + 2] + 1) + '//' + (I[t + 2] + 1)); return out.join('\n') + '\n'; }
+// ---- GLB ----
+async function t3Glb(m, geo, C, units, useTex) {
+  const s = units === 'm' ? 1000 : 1, P = geo.P, n = P.length / 3, pos = new Float32Array(n * 3), nor = t3Normals(P, geo.idx), nrm = new Float32Array(n * 3); let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  for (let k = 0; k < n; k++) { const x = P[k * 3] * s, y = P[k * 3 + 2] * s, z = -P[k * 3 + 1] * s; pos.set([x, y, z], k * 3); nrm.set([nor[k * 3], nor[k * 3 + 2], -nor[k * 3 + 1]], k * 3); mn = [Math.min(mn[0], x), Math.min(mn[1], y), Math.min(mn[2], z)]; mx = [Math.max(mx[0], x), Math.max(mx[1], y), Math.max(mx[2], z)]; }
+  const idx = new Uint32Array(geo.idx), parts = [], views = [], acc = []; const pad = (u8) => { const L = (4 - (u8.length % 4)) % 4; if (!L) return u8; const o = new Uint8Array(u8.length + L); o.set(u8); return o; };
+  const addView = (u8, target) => { const p = pad(u8), off = parts.reduce((a, b) => a + b.length, 0); parts.push(p); views.push({ buffer: 0, byteOffset: off, byteLength: u8.length, ...(target ? { target } : {}) }); return views.length - 1; };
+  const attr = {}; acc.push({ bufferView: addView(new Uint8Array(pos.buffer), 34962), componentType: 5126, count: n, type: 'VEC3', min: mn, max: mx }); attr.POSITION = acc.length - 1;
+  acc.push({ bufferView: addView(new Uint8Array(nrm.buffer), 34962), componentType: 5126, count: n, type: 'VEC3' }); attr.NORMAL = acc.length - 1;
+  const mat = { pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 1 }, doubleSided: false }, json = { asset: { version: '2.0', generator: 'HiPSDeck' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: 'terrain' }], materials: [mat] }; let png = null;
+  if (useTex && m.tex) { const uv = t3UV(m, geo), cv = document.createElement('canvas'); cv.width = m.tex.naturalWidth || m.tex.width; cv.height = m.tex.naturalHeight || m.tex.height; cv.getContext('2d').drawImage(m.tex, 0, 0); png = new Uint8Array(await (await new Promise((r) => cv.toBlob(r, 'image/png'))).arrayBuffer());
+    acc.push({ bufferView: addView(new Uint8Array(new Float32Array(uv).buffer), 34962), componentType: 5126, count: n, type: 'VEC2' }); attr.TEXCOORD_0 = acc.length - 1; const iv = addView(png); json.images = [{ bufferView: iv, mimeType: 'image/png' }]; json.samplers = [{ magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 }]; json.textures = [{ sampler: 0, source: 0 }]; mat.pbrMetallicRoughness.baseColorTexture = { index: 0 };
+    if (geo.P.length / 3 > m.h.length) { /* base vertices keep UVs of 0,0; give them the edge colour by using vertex colours as a multiplier of 1 */ } }
+  else { acc.push({ bufferView: addView(new Uint8Array(C.buffer.slice(C.byteOffset, C.byteOffset + n * 4)), 34962), componentType: 5121, normalized: true, count: n, type: 'VEC4' }); attr.COLOR_0 = acc.length - 1; }
+  acc.push({ bufferView: addView(new Uint8Array(idx.buffer), 34963), componentType: 5125, count: idx.length, type: 'SCALAR' }); json.meshes = [{ primitives: [{ attributes: attr, indices: acc.length - 1, material: 0, mode: 4 }] }]; json.accessors = acc; json.bufferViews = views;
+  const bin = new Uint8Array(parts.reduce((a, b) => a + b.length, 0)); let o = 0; parts.forEach((p) => { bin.set(p, o); o += p.length; }); json.buffers = [{ byteLength: bin.length }];
+  let js = new TextEncoder().encode(JSON.stringify(json)); const jl = (4 - (js.length % 4)) % 4; if (jl) { const t = new Uint8Array(js.length + jl).fill(32); t.set(js); js = t; }
+  const total = 12 + 8 + js.length + 8 + bin.length, out = new ArrayBuffer(total), dv = new DataView(out); dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, total, true); dv.setUint32(12, js.length, true); dv.setUint32(16, 0x4e4f534a, true); new Uint8Array(out, 20, js.length).set(js); const b0 = 20 + js.length; dv.setUint32(b0, bin.length, true); dv.setUint32(b0 + 4, 0x004e4942, true); new Uint8Array(out, b0 + 8).set(bin); return out;
+}
+// ---- viewer ----
+(function t3Ui() {
+  const d = document.createElement('div'); d.id = 't3d'; d.hidden = true;
+  d.innerHTML = '<canvas id="t3cv"></canvas><div id="t3bar"><div class="t3h"><b id="t3title">3D terrain</b><button id="t3x" title="Close">&#10005;</button></div>' +
+    '<label>Relief ×<input id="t3ex" type="range" min="1" max="40" value="4"><span id="t3exv"></span></label>' +
+    '<label>Sun direction<input id="t3az" type="range" min="0" max="360" value="315"></label><label>Sun height<input id="t3alt" type="range" min="2" max="90" value="40"></label><label>Sun shading<input id="t3sh" type="range" min="0" max="100" value="85"></label>' +
+    '<label>Surface <select id="t3srf"><option value="col">Height colours</option><option value="tex">Picture from the map</option></select></label>' +
+    '<label>Colours <select id="t3cm"></select></label><label class="c"><input id="t3zero" type="checkbox"> zero in the middle</label>' +
+    '<label>Detail <select id="t3det"></select></label><button id="t3reb">Rebuild</button>' +
+    '<div class="t3s">Export</div><label>Units <select id="t3un"><option value="m">metres</option><option value="km">kilometres</option></select></label>' +
+    '<label class="c" id="t3wtl"><input id="t3wt" type="checkbox" checked> Watertight (solid block with a flat base)</label><label id="t3thl">Base thickness <input id="t3th" type="range" min="2" max="100" value="15"><span id="t3thv"></span></label>' +
+    '<div class="r2"><button id="t3obj" style="flex:1">Save OBJ</button><button id="t3glb" style="flex:1">Save GLB</button></div><div id="t3inf" class="dim"></div>' +
+    '<div class="dim">Middle mouse: orbit · right mouse or Shift+drag: pan · wheel or pinch: zoom · left mouse or one finger also orbits.</div></div>';
+  document.body.appendChild(d); const st = document.createElement('style');
+  st.textContent = '#t3d{position:fixed;inset:0;z-index:410;background:radial-gradient(circle at 50% 40%,#161a26,#05060a);color:var(--txt)}#t3d[hidden]{display:none}#t3cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none}' +
+    '#t3bar{position:absolute;top:12px;right:12px;width:264px;max-height:calc(100% - 24px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;font-size:12.5px;box-shadow:0 10px 40px var(--shadow)}' +
+    '#t3bar label{display:flex;align-items:center;gap:6px;justify-content:space-between}#t3bar label.c{justify-content:flex-start}#t3bar input[type=range]{flex:1;min-width:0}#t3bar select{max-width:140px}.t3h{display:flex;justify-content:space-between;align-items:center}.t3s{font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin-top:6px}' +
+    '@media(max-width:700px){#t3bar{top:auto;bottom:0;right:0;left:0;width:auto;max-height:46%;border-radius:12px 12px 0 0}}'; document.head.appendChild(st);
+  $('t3cm').innerHTML = Object.keys(HMAPS).map((k) => '<option>' + k + '</option>').join(''); $('t3cm').value = 'terrain'; $('t3x').onclick = () => t3Close();
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !d.hidden && !document.querySelector('.x17m:not([hidden])')) t3Close(); });
+})();
+function t3Close() { $('t3d').hidden = true; cancelAnimationFrame(T3.raf); T3.raf = 0; }
+const T3PROG = {
+  vs: 'attribute vec3 aP;attribute vec3 aN;attribute vec4 aC;attribute vec2 aU;uniform mat4 uM;varying vec3 vN;varying vec4 vC;varying vec2 vU;void main(){vN=aN;vC=aC;vU=aU;gl_Position=uM*vec4(aP,1.0);}',
+  fs: 'precision mediump float;varying vec3 vN;varying vec4 vC;varying vec2 vU;uniform vec3 uL;uniform float uS;uniform float uT;uniform sampler2D uX;void main(){vec3 c=vC.rgb;if(uT>0.5&&vU.x>=0.0)c=texture2D(uX,vU).rgb;float l=max(dot(normalize(vN),uL),0.0);float k=mix(1.0,0.22+0.95*l,uS);gl_FragColor=vec4(c*k,1.0);}',
+};
+function t3Gl() {
+  const cv = $('t3cv'); if (T3.gl && T3.gl.canvas === cv) return T3.gl; const gl = cv.getContext('webgl', { antialias: true, preserveDrawingBuffer: false }) || cv.getContext('experimental-webgl'); if (!gl) throw new Error('This browser has no WebGL.'); gl.getExtension('OES_element_index_uint');
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; }, p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, T3PROG.vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, T3PROG.fs)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  gl.useProgram(p); T3.prog = p; T3.loc = { aP: gl.getAttribLocation(p, 'aP'), aN: gl.getAttribLocation(p, 'aN'), aC: gl.getAttribLocation(p, 'aC'), aU: gl.getAttribLocation(p, 'aU'), uM: gl.getUniformLocation(p, 'uM'), uL: gl.getUniformLocation(p, 'uL'), uS: gl.getUniformLocation(p, 'uS'), uT: gl.getUniformLocation(p, 'uT'), uX: gl.getUniformLocation(p, 'uX') }; gl.enable(gl.DEPTH_TEST); T3.gl = gl; return gl;
+}
+function t3Upload() {
+  const gl = t3Gl(), m = T3.mesh, ex = Number($('t3ex').value), base = { on: m.kind === 'patch' && $('t3wt').checked, thick: 0 };
+  if (base.on) { let lo = Infinity, hi = -Infinity; for (let k = 0; k < m.h.length; k++) { lo = Math.min(lo, m.h[k]); hi = Math.max(hi, m.h[k]); } base.thick = Math.max((hi - lo) * ex * Number($('t3th').value) / 100, m.R * 1e-6 + 0.02); }
+  const geo = t3Geometry(m, ex, base), n = geo.P.length / 3, C = t3Colours(m, n, geo), N = t3Normals(geo.P, geo.idx); T3.geo = geo; T3.C = C;
+  let uv = new Float32Array(n * 2).fill(-1); if (m.kind === 'patch') { uv = t3UV(m, geo); for (let k = m.h.length; k < n; k++) uv[k * 2] = -1; }
+  const mk = (data, loc, size, type, norm) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, type, !!norm, 0, 0); return b; };
+  T3.bufs && T3.bufs.forEach((b) => gl.deleteBuffer(b)); T3.bufs = [mk(geo.P, T3.loc.aP, 3, gl.FLOAT), mk(N, T3.loc.aN, 3, gl.FLOAT), mk(C, T3.loc.aC, 4, gl.UNSIGNED_BYTE, true), mk(uv, T3.loc.aU, 2, gl.FLOAT)];
+  const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(geo.idx), gl.STATIC_DRAW); T3.bufs.push(ib); T3.nIdx = geo.idx.length;
+  let cx = 0, cy = 0, cz = 0; const nTop = m.h.length; for (let k = 0; k < nTop; k++) { cx += geo.P[k * 3]; cy += geo.P[k * 3 + 1]; cz += geo.P[k * 3 + 2]; } T3.ctr = m.kind === 'globe' ? [0, 0, 0] : [cx / nTop, cy / nTop, cz / nTop]; let rs = 0; for (let k = 0; k < n; k++) rs = Math.max(rs, Math.hypot(geo.P[k * 3] - T3.ctr[0], geo.P[k * 3 + 1] - T3.ctr[1], geo.P[k * 3 + 2] - T3.ctr[2])); T3.rs = rs || 1;
+  if (m.tex && !T3.texFor) { /* uploaded below */ } if (m.tex && T3.texFor !== m) { if (T3.tx) gl.deleteTexture(T3.tx); T3.tx = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, T3.tx); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, m.tex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); T3.texFor = m; }
+  t3Draw();
+  const wt = $('t3wt').checked && m.kind === 'patch'; $('t3inf').textContent = (m.kind === 'patch' ? 'Patch ' + m.nx + ' × ' + m.ny : 'Globe ' + m.nlon + ' × ' + m.nlat) + ' · ' + (geo.idx.length / 3).toLocaleString() + ' triangles' + (m.miss ? ' · ' + m.miss + ' points had no height data (filled with the mean)' : '') + (m.kind === 'globe' ? ' · the globe is a closed shell, always watertight' : (wt ? ' · closed solid' : ' · open surface'));
+}
+function t3Mat() {
+  const w = $('t3cv').width, h = $('t3cv').height, a = w / h, f = 1 / Math.tan(0.4), rs = T3.rs, dist = T3.dist * rs, cy = Math.cos(T3.yaw), sy = Math.sin(T3.yaw), cp = Math.cos(T3.pitch), sp = Math.sin(T3.pitch);
+  const tg = [T3.ctr[0] + T3.pan[0] * rs, T3.ctr[1] + T3.pan[1] * rs, T3.ctr[2] + (T3.pan[2] || 0) * rs], eye = [tg[0] + dist * cp * cy, tg[1] + dist * cp * sy, tg[2] + dist * sp], z = v3.norm(v3.sub(eye, tg)), x = v3.norm(v3.cross([0, 0, 1], z)), y = v3.cross(z, x);
+  const V = [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -v3.dot(x, eye), -v3.dot(y, eye), -v3.dot(z, eye), 1], n = rs * 0.01, fa = dist + rs * 4, Pm = [f / a, 0, 0, 0, 0, f, 0, 0, 0, 0, (fa + n) / (n - fa), -1, 0, 0, 2 * fa * n / (n - fa), 0], o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += Pm[k * 4 + r] * V[c * 4 + k]; o[c * 4 + r] = s; } T3.eye = eye; return o;
+}
+function t3Draw() {
+  if (T3.raf) return; T3.raf = requestAnimationFrame(() => { T3.raf = 0; if ($('t3d').hidden || !T3.gl) return; const gl = T3.gl, cv = $('t3cv'), dpr = Math.min(2, window.devicePixelRatio || 1), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const az = Number($('t3az').value) * Math.PI / 180, al = Number($('t3alt').value) * Math.PI / 180, m = T3.mesh, L = m.kind === 'patch' ? [Math.sin(az) * Math.cos(al), Math.cos(az) * Math.cos(al), Math.sin(al)] : [Math.cos(al) * Math.cos(az), Math.cos(al) * Math.sin(az), Math.sin(al)];
+    gl.useProgram(T3.prog); gl.uniformMatrix4fv(T3.loc.uM, false, t3Mat()); gl.uniform3fv(T3.loc.uL, L); gl.uniform1f(T3.loc.uS, Number($('t3sh').value) / 100); gl.uniform1f(T3.loc.uT, $('t3srf').value === 'tex' && T3.tx ? 1 : 0); gl.activeTexture(gl.TEXTURE0); if (T3.tx) gl.bindTexture(gl.TEXTURE_2D, T3.tx); gl.uniform1i(T3.loc.uX, 0);
+    gl.drawElements(gl.TRIANGLES, T3.nIdx, gl.UNSIGNED_INT, 0); T3.drawn = (T3.drawn || 0) + 1; });
+}
+function t3Wire() {
+  if (T3.wired) return; T3.wired = true; const cv = $('t3cv'), pts = new Map(); let pd = 0;
+  cv.addEventListener('contextmenu', (e) => e.preventDefault()); cv.addEventListener('auxclick', (e) => e.preventDefault());
+  cv.addEventListener('pointerdown', (e) => { e.preventDefault(); cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button, sh: e.shiftKey }); pd = 0; });
+  cv.addEventListener('pointermove', (e) => { const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    if (pts.size === 2) { const q = [...pts.values()], d = Math.hypot(q[0].x - q[1].x, q[0].y - q[1].y); if (pd) T3.dist = Math.min(12, Math.max(0.03, T3.dist * pd / d)); pd = d; t3Draw(); return; }
+    if (p.b === 2 || p.sh) { const k = T3.dist * 0.0016, cy = Math.cos(T3.yaw), sy = Math.sin(T3.yaw); T3.pan[0] += (sy * dx - cy * Math.sin(T3.pitch) * dy) * k; T3.pan[1] += (-cy * dx - sy * Math.sin(T3.pitch) * dy) * k; T3.pan[2] = (T3.pan[2] || 0) + Math.cos(T3.pitch) * dy * k; }
+    else { T3.yaw -= dx * 0.006; T3.pitch = Math.min(1.56, Math.max(-1.2, T3.pitch + dy * 0.006)); } t3Draw(); });
+  const up = (e) => { pts.delete(e.pointerId); pd = 0; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', (e) => { e.preventDefault(); T3.dist = Math.min(12, Math.max(0.03, T3.dist * Math.exp(e.deltaY * 0.0012))); t3Draw(); }, { passive: false }); addEventListener('resize', t3Draw);
+  ['t3az', 't3alt', 't3sh', 't3srf'].forEach((id) => $(id).addEventListener('input', t3Draw)); let tm = 0; const re = () => { clearTimeout(tm); tm = setTimeout(() => { $('t3exv').textContent = $('t3ex').value + '×'; $('t3thv').textContent = $('t3th').value + '%'; if (T3.mesh) t3Upload(); }, 60); }; ['t3ex', 't3cm', 't3zero', 't3wt', 't3th'].forEach((id) => $(id).addEventListener('input', re)); $('t3wt').addEventListener('change', re);
+  $('t3reb').onclick = () => t3Open(T3.mesh ? T3.mesh.kind : 'patch', true);
+  const dl = (name, data, type) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+  const nm = () => 'hipsdeck-' + (PLN.body || 'world') + '-' + T3.mesh.kind;
+  $('t3obj').onclick = () => { try { dl(nm() + '.obj', t3Obj(T3.mesh, T3.geo, T3.C, $('t3un').value), 'text/plain'); } catch (e) { msg('OBJ export failed: ' + (e && e.message || e)); } };
+  $('t3glb').onclick = async () => { try { dl(nm() + '.glb', await t3Glb(T3.mesh, T3.geo, T3.C, $('t3un').value, $('t3srf').value === 'tex' && T3.mesh.kind === 'patch'), 'model/gltf-binary'); } catch (e) { msg('GLB export failed: ' + (e && e.message || e)); } };
+}
+async function t3Open(mode, keep) {
+  if (!PLN.on) { msg('Turn on the planetary mode first.'); return; } if (!demReady()) { msg('Choose an elevation map first (Planets > Terrain), or load your own.'); return; } if (T3.busy) return; T3.busy = true; msg('Building the 3D surface …');
+  try { t3Wire(); const det = $('t3det'); const want = Number(det.value) || 0; det.innerHTML = (mode === 'patch' ? [['100', 'Light (100 wide)'], ['200', 'Normal (200 wide)'], ['400', 'Fine (400 wide)']] : [['360', '1° (360 × 180)'], ['720', '0.5° (720 × 360)'], ['1440', '0.25° (1440 × 720)']]).map((o) => '<option value="' + o[0] + '">' + o[1] + '</option>').join(''); det.value = mode === 'patch' ? (keep && want ? String(want) : '200') : (keep && want ? String(want) : '360'); if (!det.value) det.selectedIndex = 1;
+    const m = mode === 'patch' ? await t3BuildPatch(Number(det.value)) : await t3BuildGlobe(Number(det.value)); T3.mesh = m; T3.texFor = null; $('t3title').textContent = '3D terrain · ' + plnCap(PLN.body) + (mode === 'patch' ? ' (this view)' : ' (whole globe)');
+    $('t3srf').querySelector('[value=tex]').disabled = !m.tex || mode !== 'patch'; $('t3srf').value = m.tex && mode === 'patch' ? 'tex' : 'col'; $('t3wtl').style.display = $('t3thl').style.display = mode === 'patch' ? '' : 'none'; $('t3un').value = mode === 'patch' ? 'm' : 'km'; if (!keep) { T3.yaw = -1.2; T3.pitch = mode === 'patch' ? 0.8 : 0.35; T3.dist = mode === 'patch' ? 2.6 : 3.2; T3.pan = [0, 0, 0]; }
+    $('t3d').hidden = false; t3Gl(); $('t3exv').textContent = $('t3ex').value + '×'; $('t3thv').textContent = $('t3th').value + '%'; t3Upload();
+  } catch (e) { msg('3D view failed: ' + (e && e.message || e)); } finally { T3.busy = false; }
+}
+$('t3dpatch').onclick = () => t3Open('patch'); $('t3dglobe').onclick = () => t3Open('globe');
+(function () { const b = document.createElement('label'); b.className = 'inl'; b.innerHTML = '<input id="t3mmb" type="checkbox" checked> Middle-click the map opens the 3D view'; $('t3dglobe').parentNode.after(b); let s0 = null;
+  adiv.addEventListener('pointerdown', (e) => { if (e.button !== 1 || !PLN.on || !demReady() || !$('t3mmb').checked) return; e.preventDefault(); s0 = { x: e.clientX, y: e.clientY }; }, true); adiv.addEventListener('auxclick', (e) => { if (e.button === 1 && s0) e.preventDefault(); }, true);
+  adiv.addEventListener('pointerup', (e) => { if (e.button !== 1 || !s0) return; const a = s0; s0 = null; if (Math.hypot(e.clientX - a.x, e.clientY - a.y) < 6) t3Open('patch'); }, true); })();
+// ===== USGS planetary nomenclature labels =====
+const NOM = { body: '', rows: [], types: [], ver: 0, busy: false, cache: {} };
+const nomUrl = (b) => 'https://asc-planetarynames-data.s3.us-west-2.amazonaws.com/' + String(b).toUpperCase().replace(/\s+/g, '_') + '_nomenclature_center_pts.kmz';
+async function unzipFirst(buf, re) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf); let e = u8.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw new Error('not a zip file');
+  const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true);
+  for (let i = 0; i < n; i++) { if (dv.getUint32(p, true) !== 0x02014b50) break; const meth = dv.getUint16(p + 10, true), csz = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true), name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl)); p += 46 + nl + xl + cl;
+    if (!re.test(name)) continue; const ln = dv.getUint16(lo + 26, true), lx = dv.getUint16(lo + 28, true), data = u8.subarray(lo + 30 + ln + lx, lo + 30 + ln + lx + csz); if (meth === 0) return data;
+    const ds = new DecompressionStream('deflate-raw'), w = ds.writable.getWriter(); w.write(data); w.close(); return new Uint8Array(await new Response(ds.readable).arrayBuffer()); }
+  throw new Error('no KML file inside the archive');
+}
+function nomParse(kml) {
+  const d = new DOMParser().parseFromString(kml, 'text/xml'), rows = [], types = new Set();
+  d.querySelectorAll('Placemark').forEach((pm) => { const nm = (pm.querySelector('name') || {}).textContent, co = (pm.querySelector('Point > coordinates') || {}).textContent; if (!nm || !co) return; const [lo, la] = co.trim().split(/[,\s]+/).map(Number); if (!Number.isFinite(lo) || !Number.isFinite(la)) return;
+    const data = {}; pm.querySelectorAll('SimpleData, Data').forEach((x) => { const k = x.getAttribute('name'), v = x.tagName === 'Data' ? (x.querySelector('value') || {}).textContent : x.textContent; if (k) data[k] = v; });
+    if (!Object.keys(data).length) { const ds = (pm.querySelector('description') || {}).textContent || ''; ds.replace(/<td[^>]*>([^<]+)<\/td>\s*<td[^>]*>([^<]*)<\/td>/gi, (m, k, v) => { data[k.trim()] = v.trim(); return ''; }); }
+    let type = '', diam = 0; for (const k of Object.keys(data)) { if (/feature.*(type|typ)|^type$|^feat/i.test(k) && !type) type = String(data[k]); if (/diam/i.test(k) && !diam) diam = Number(data[k]) || 0; }
+    type = type.replace(/,.*$/, '').trim() || 'Other'; types.add(type); rows.push({ name: nm.trim(), lon: ((lo % 360) + 360) % 360, lat: la, type, diam, data }); });
+  return { rows, types: [...types].sort() };
+}
+function nomSet(rows, types, body, src) { NOM.rows = rows; NOM.types = types; NOM.body = body; NOM.ver++; $('nomtype').innerHTML = '<option value="">All types</option>' + types.map((t) => '<option>' + t + '</option>').join(''); $('nominfo').textContent = rows.length.toLocaleString() + ' names for ' + plnCap(body) + ' (' + src + '). Source: USGS Gazetteer of Planetary Nomenclature, planetarynames.wr.usgs.gov.'; XOV.poke(); }
+async function nomLoad(body) {
+  if (!body || NOM.busy) return; if (NOM.cache[body]) { nomSet(NOM.cache[body].rows, NOM.cache[body].types, body, 'cached'); return; } NOM.busy = true; $('nominfo').textContent = 'Fetching names for ' + plnCap(body) + ' …';
+  try { const r = await fetch(nomUrl(body)); if (!r.ok) throw new Error('HTTP ' + r.status); const kml = new TextDecoder().decode(await unzipFirst(await r.arrayBuffer(), /\.kml$/i)), p = nomParse(kml); if (!p.rows.length) throw new Error('no names in the file'); NOM.cache[body] = p; nomSet(p.rows, p.types, body, 'downloaded'); }
+  catch (e) { $('nominfo').innerHTML = 'Could not fetch the names automatically (' + String(e && e.message || e).replace(/[<>&]/g, '') + '; this is usually the archive refusing browser requests). Download <a href="' + nomUrl(body) + '" target="_blank" rel="noopener">the file for ' + plnCap(body) + '</a>, then load it with the button.'; }
+  finally { NOM.busy = false; }
+}
+addIn('__none__', 'nombox', 'Place names (USGS nomenclature)',
+  '<label class="inl"><input id="nomon" type="checkbox"> Show names on the map</label><div class="r2"><label class="inl">Type <select id="nomtype" style="max-width:150px"><option value="">All types</option></select></label><label class="inl">Density <input id="nomden" type="range" min="1" max="10" value="5"></label></div>' +
+  '<div class="r2"><label class="inl">Smaller than <input id="nomdia" type="text" value="0" style="width:48px"> km hidden</label><button id="nomfile" style="flex:1">Load KMZ/KML file …</button><input id="nomfilein" type="file" accept=".kmz,.kml,.zip" hidden></div><div id="nominfo" class="dim">Names come from the USGS Gazetteer of Planetary Nomenclature (IAU-approved names).</div>');
+$('pane-planets').appendChild($('nombox'));
+$('nomon').onchange = () => { if ($('nomon').checked && NOM.body !== PLN.body) nomLoad(PLN.body); NOM.ver++; XOV.poke(); }; ['nomtype', 'nomden', 'nomdia'].forEach((i) => $(i).addEventListener('input', () => { NOM.ver++; XOV.poke(); }));
+$('nomfile').onclick = () => $('nomfilein').click();
+$('nomfilein').onchange = async () => { const f = $('nomfilein').files[0]; $('nomfilein').value = ''; if (!f) return; try { const buf = await f.arrayBuffer(), kml = /\.kml$/i.test(f.name) ? new TextDecoder().decode(buf) : new TextDecoder().decode(await unzipFirst(buf, /\.kml$/i)), p = nomParse(kml); if (!p.rows.length) throw new Error('no placemarks found'); const b = PLN.body || (f.name.split('_')[0] || '').toLowerCase(); NOM.cache[b] = p; nomSet(p.rows, p.types, b, f.name); $('nomon').checked = true; } catch (e) { $('nominfo').textContent = 'Could not read that file: ' + (e && e.message || e); } };
+setInterval(() => { if ($('nomon').checked && PLN.on && PLN.body && NOM.body !== PLN.body && !NOM.busy) nomLoad(PLN.body); }, 1500);
+XOV.add({ name: 'nomenclature', z: 5, active: () => $('nomon').checked && PLN.on && NOM.rows.length > 0 && NOM.body === PLN.body, sig: () => NOM.ver + $('nomtype').value + $('nomden').value + $('nomdia').value,
+  draw(ctx, W, H) { const R = terRadius() || 1, ppd = W / Math.max(1e-6, aladin.getFov()[0]), kmPerPx = (Math.PI / 180 * R) / ppd, tp = $('nomtype').value, minD = Number($('nomdia').value) || 0, cap = Number($('nomden').value) * 14, boxes = [], list = NOM.rows.filter((r) => (!tp || r.type === tp) && r.diam >= minD).sort((a, b) => b.diam - a.diam);
+    let drawn = 0; for (const r of list) { if (drawn >= cap) break; if (r.diam && r.diam / kmPerPx < 6) continue; const p = xProj(r.lon, r.lat); if (!p || p[0] < -20 || p[1] < -20 || p[0] > W + 20 || p[1] > H + 20) continue; const fs = Math.max(10, Math.min(15, 9 + Math.log2(Math.max(1, r.diam / kmPerPx / 6)) * 1.2)); ctx.font = '600 ' + fs + 'px system-ui'; const tw = ctx.measureText(r.name).width, bx = { x: p[0] - tw / 2 - 3, y: p[1] - fs / 2 - 14, w: tw + 6, h: fs + 4 };
+      if (boxes.some((o) => bx.x < o.x + o.w && bx.x + bx.w > o.x && bx.y < o.y + o.h && bx.y + bx.h > o.y)) continue; boxes.push(bx); drawn++; ctx.fillStyle = '#ffe9a8'; ctx.beginPath(); ctx.arc(p[0], p[1], 2.2, 0, 7); ctx.fill(); xText(ctx, r.name, p[0], p[1] - 10, fs, '#ffe9a8'); } } });
 
 window.__x10 = { EXP, expPlan, encodeCanvas, rgbPaint, rgbFromFiles, stackCompress, szCalc, UI_THEMES };
 window.__x9 = { PLN, plnSet, plnLoad };
