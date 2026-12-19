@@ -36,7 +36,7 @@ HiPSDeck extends [Aladin Lite](https://aladin.cds.unistra.fr/) into a full brows
 ## Running Locally
 
 No `npm`, bundler, or local server is required:
-1. Download `index.html` from the [latest release](https://github.com).
+1. Download `index.html` from the [latest release](https://github.com/ano-ma-308/hipsdeck/releases/tag/uh).
 2. Open it directly in any modern browser. *(Some external archive endpoints or mobile compass APIs work best when served over HTTPS or `localhost`.)*
 
 ---
