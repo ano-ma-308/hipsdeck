@@ -462,8 +462,11 @@ Library.
   #xqs input[type=range] { width: 100%; }
   #xqs .qsnote { font-size: 11px; }
 
-body.ui2 #console { z-index: 30; }
-body.ui2 #conlog { z-index: 31; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; max-height: min(46vh, 380px); text-shadow: none; opacity: 1; }
+html body.ui2 #console { z-index: 30; background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+html body.ui2 #conbar { background: var(--ui-bg); backdrop-filter: blur(var(--ui-blur)); -webkit-backdrop-filter: blur(var(--ui-blur)); border: 1px solid var(--line); border-radius: 14px; }
+html body.ui2 #conexp, html body.ui2 #conlog button { background: color-mix(in srgb, var(--panel2) 55%, transparent); color: var(--txt); border: 1px solid var(--line); border-radius: 10px; }
+html body.ui2 #conexp:hover, html body.ui2 #conlog button:hover { background: var(--hov); }
+html body.ui2 #conlog { z-index: 31; background: var(--ui-bg); backdrop-filter: blur(var(--ui-blur)); -webkit-backdrop-filter: blur(var(--ui-blur)); border: 1px solid var(--line); border-radius: 14px; max-height: min(46vh, 380px); text-shadow: none; }
 #conlog { z-index: 31; }
 #console { z-index: 30; }
 </style>
@@ -471,7 +474,7 @@ body.ui2 #conlog { z-index: 31; background: var(--panel); border: 1px solid var(
 <body>
 <div id="app">
   <aside id="panel">
-    <div id="phead"><img id="plogo" alt=""><strong>HiPSDeck</strong> <small style="opacity:.6;font-weight:500">1.1</small><button id="pclose" title="Hide panel (P)">&laquo;</button></div>
+    <div id="phead"><img id="plogo" alt=""><strong>HiPSDeck</strong> <small style="opacity:.6;font-weight:500">1.2</small><button id="pclose" title="Hide panel (P)">&laquo;</button></div>
     <div id="pgo"><div class="r2"><button id="bmbtn" title="Bookmarks: save places and jump back to them">&#9733;</button><input id="coo" type="text" placeholder="M 31, NGC 224, 03 32 39 -27 47 29"><button id="go">Go</button><button id="skylink" title="Open this view in the sky chart page (sky-index.html next to this page)">&#8599; Sky chart</button></div></div>
     <div id="bmpop" hidden>
       <div class="r2"><select id="bmlist" style="flex:1"></select><button id="bmnew" title="New list">+</button><button id="bmdel" title="Delete this list">&#128465;</button></div>
@@ -3798,8 +3801,7 @@ async function renderBlended() {
       curveOnCanvas(src);
     }
     ctx.globalAlpha = e.op;
-    ctx.globalCompositeOperation = (BLENDS[e.bl] || BLENDS.normal).op;
-    ctx.drawImage(src, 0, 0, cv.width, cv.height);
+    blendDrawX(ctx, src, e, 0, 0, cv.width, cv.height);
   });
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   if (curve.mode === 'final') curveOnCanvas(cv);
@@ -4591,7 +4593,7 @@ async function doSearch() {
     aladin.gotoRaDec(r.ra, r.dec); aladin.setFoV(0.2);
     showRows([r]);
     msg('Found ' + r.main_id + ' (' + r.otype + ') at ' + r.ra.toFixed(5) + ' ' + r.dec.toFixed(5) + '  [' + res.host + ']');
-  } catch (e) { msg('Name search failed: ' + (e && e.message || e) + '  (coordinates still work in this box)'); }
+  } catch (e) { if (await sesameGo(q)) return; msg('Name search failed: ' + (e && e.message || e) + '  (coordinates still work in this box)'); }
 }
 $('go').onclick = doSearch;
 $('coo').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
@@ -8775,7 +8777,7 @@ function plnSet(on) {
     plnLoad().then(() => { const bs = plnBodies(); if (!bs.length) return; if (!PLN.body || !plnIdxOf(PLN.body)) PLN.body = (plnIdxOf('moon') ? 'moon' : bs[0][0]); if (PLN.on) plnGoBody(PLN.body); });
   } else {
     try { clearToBottom(); } catch (er) { /* ignore */ } try { aladin.reverseLongitude(false); } catch (er) { /* ignore */ }
-    const p = PLN.prev; if (p) { setBaseIdx(p.base); try { setProjection(p.proj); $('pproj').value = p.proj; aladin.gotoRaDec(p.c[0], p.c[1]); aladin.setFoV(p.fov); } catch (er) { /* ignore */ } }
+    const p = PLN.prev; if (p) { setBaseIdx(p.base); try { setProjection('AIT'); $('pproj').value = 'AIT'; aladin.gotoRaDec(p.c[0], p.c[1]); aladin.setFoV(p.fov); } catch (er) { /* ignore */ } }
     renderList(); msg('Back to the sky.');
   }
 }
@@ -9073,8 +9075,8 @@ async function expRun() {
           let src = await offCaptureAlpha(sc);
           if (lvl) src = autoLevels(src).cv;
           if (curve.mode === 'layers') { const c2 = document.createElement('canvas'); c2.width = src.width; c2.height = src.height; c2.getContext('2d').drawImage(src, 0, 0); curveOnCanvas(c2); src = c2; }
-          ctx.globalAlpha = e.op; ctx.globalCompositeOperation = (BLENDS[e.bl] || BLENDS.normal).op;
-          ctx.drawImage(src, i * P.tw, j * P.th, P.tw, P.th);
+          ctx.globalAlpha = e.op;
+          blendDrawX(ctx, src, e, i * P.tw, j * P.th, P.tw, P.th);
           ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
           done++; const el = (Date.now() - t0) / 1000, eta = done > 0 ? el / done * (total - done) : 0;
           expProg(done / total * 0.9, 'Layer ' + (k + 1) + '/' + layers.length + ', tile ' + (j * P.nx + i + 1) + '/' + P.tiles + ' · ' + Math.round(done / total * 100) + '% · about ' + (eta > 90 ? Math.round(eta / 60) + ' min' : Math.round(eta) + ' s') + ' left');
@@ -9244,7 +9246,7 @@ function c3Build() {
     if (!ptr.has(e.pointerId)) return; const o = ptr.get(e.pointerId); ptr.set(e.pointerId, [e.clientX, e.clientY]);
     if (ptr.size === 2) { const [a, b] = [...ptr.values()], nd = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pd) C3.zoom = Math.max(0.3, Math.min(6, C3.zoom * nd / pd)); pd = nd; }
     else { C3.yaw += (e.clientX - o[0]) * 0.008; C3.pitch = Math.max(-1.5, Math.min(1.5707, C3.pitch + (e.clientY - o[1]) * 0.008)); }
-    c3Draw();
+    C3.drag = 1; clearTimeout(C3.dt); C3.dt = setTimeout(() => { C3.drag = 0; c3Draw(); }, 220); c3Draw();
   };
   C3.cv.onpointerup = C3.cv.onpointercancel = (e) => { ptr.delete(e.pointerId); pd = 0; };
   C3.cv.onwheel = (e) => { e.preventDefault(); C3.zoom = Math.max(0.3, Math.min(6, C3.zoom * Math.exp(-e.deltaY * 0.0012))); c3Draw(); };
@@ -9260,7 +9262,7 @@ function c3Percentile(c, p) { const s = c.sample; if (!s.length) return p < 50 ?
 function c3Prep() {
   const c = CUBE.c, w = c.w, h = c.h, nz = c.nz, n = w * h;
   const lo = c3Percentile(c, 1), hi0 = c3Percentile(c, 99.8), hi = hi0 > lo ? hi0 : lo + 1, vlo0 = c3Percentile(c, 55), vlo = vlo0 < hi ? vlo0 : lo;
-  const fz = Math.max(1, Math.ceil(nz / 64)), fxy = Math.max(1, Math.ceil(Math.sqrt(w * h * Math.ceil(nz / fz) / 26000)));
+  const B = C3.budget || 26000, fz = B >= 400000 ? 1 : Math.max(1, Math.ceil(nz / 64)), fxy = Math.max(1, Math.ceil(Math.sqrt(w * h * Math.ceil(nz / fz) / B)));
   const gw = Math.ceil(w / fxy), gh = Math.ceil(h / fxy), gz = Math.ceil(nz / fz), N = gw * gh * gz;
   const px = new Float32Array(N), py = new Float32Array(N), pz = new Float32Array(N), pv = new Float32Array(N);
   let k = 0;
@@ -9302,7 +9304,7 @@ function c3TexCanvas(w, h, get, lo, hi, lut, sq) {
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
     const v = get(i, j), o = (j * w + i) * 4;
     if (v !== v) { d[o + 3] = 0; continue; }
-    let t = Math.max(0, Math.min(1, (v - lo) / (hi - lo))); if (sq) t = Math.sqrt(t); const k = Math.round(t * 255) * 3;
+    let t = Math.max(0, Math.min(1, (v - lo) / (hi - lo))); if (sq) t = (C3.sf || Math.sqrt)(t); const k = Math.round(t * 255) * 3;
     d[o] = lut[k]; d[o + 1] = lut[k + 1]; d[o + 2] = lut[k + 2]; d[o + 3] = 255;
   }
   ctx.putImageData(im, 0, 0); return cv;
@@ -9357,8 +9359,9 @@ function c3Render() {
   const cs = []; for (const x of [-hx, hx]) for (const y of [-hy, hy]) for (const z of [-hz, hz]) cs.push(P(x, y, z));
   const E = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
   ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.beginPath(); for (const [a, b] of E) { ctx.moveTo(cs[a][0], cs[a][1]); ctx.lineTo(cs[b][0], cs[b][1]); } ctx.stroke();
+  if (C3.chan) c3Chan(ctx, P, dpr, hx, hy, hz, w, h, nz, wz);
   // planes (back to front)
-  if (C3.cuts) {
+  if (C3.cuts && !C3.chan) {
     const plane = (tx, O, Ei, Ej, ww, hh, mid, edge) => {
       const o = P(...O), a = P(...Ei), b = P(...Ej);
       return { d: P(...mid)[2], draw() { ctx.save(); ctx.globalAlpha = 0.5; ctx.setTransform(dpr * (a[0] - o[0]) / ww, dpr * (a[1] - o[1]) / ww, dpr * (b[0] - o[0]) / hh, dpr * (b[1] - o[1]) / hh, dpr * o[0], dpr * o[1]); ctx.imageSmoothingEnabled = false; ctx.drawImage(tx, 0, 0); ctx.restore(); if (edge) { ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1.5; const c4 = [P(...O), a, P(O[0] + (Ei[0] - O[0]) + (Ej[0] - O[0]), O[1] + (Ei[1] - O[1]) + (Ej[1] - O[1]), O[2] + (Ei[2] - O[2]) + (Ej[2] - O[2])), b]; ctx.beginPath(); ctx.moveTo(c4[0][0], c4[0][1]); for (let i = 1; i < 4; i++) ctx.lineTo(c4[i][0], c4[i][1]); ctx.closePath(); ctx.stroke(); } } };
@@ -9371,14 +9374,15 @@ function c3Render() {
     pl.sort((a, b) => b.d - a.d).forEach((p) => p.draw());
   }
   // voxels
-  if (C3.vox) {
-    const idx = []; for (let i = 0; i < V.n; i++) if (V.pv[i] >= C3.iso && V.pv[i] > 0.02) idx.push(i);
+  if (C3.vox && !C3.chan) {
+    let idx = []; for (let i = 0; i < V.n; i++) if (V.pv[i] >= C3.iso && V.pv[i] > 0.02) idx.push(i);
+    if (C3.drag && idx.length > 120000) { const st = Math.ceil(idx.length / 120000); idx = idx.filter((_, q) => q % st === 0); }
     const dp = new Float32Array(V.n), pr = new Float32Array(V.n * 2);
     for (const i of idx) { const q = P(wx(V.px[i]), wy(V.py[i]), wz(V.pz[i])); pr[i * 2] = q[0]; pr[i * 2 + 1] = q[1]; dp[i] = q[2]; }
     idx.sort((a, b) => dp[b] - dp[a]);
     const base = S * V.fxy / m * 0.5, lut = C3.lutI;
     for (const i of idx) {
-      const lin = V.pv[i], t = Math.sqrt(lin), k = Math.round(t * 255) * 3, rad = Math.max(0.9, base * (0.35 + t * 0.9));
+      const lin = V.pv[i], t = (C3.sf || Math.sqrt)(lin), k = Math.round(t * 255) * 3, rad = Math.max(0.9, base * (0.35 + t * 0.9));
       ctx.fillStyle = 'rgba(' + lut[k] + ',' + lut[k + 1] + ',' + lut[k + 2] + ',' + (0.12 + 0.6 * t).toFixed(2) + ')';
       if (rad < 2.2) ctx.fillRect(pr[i * 2] - rad, pr[i * 2 + 1] - rad, rad * 2, rad * 2); else { ctx.beginPath(); ctx.arc(pr[i * 2], pr[i * 2 + 1], rad, 0, 6.2832); ctx.fill(); }
     }
@@ -10914,6 +10918,216 @@ XOV.add({ name: 'nomenclature', z: 5, active: () => $('nomon').checked && PLN.on
   draw(ctx, W, H) { const R = terRadius() || 1, ppd = W / Math.max(1e-6, aladin.getFov()[0]), kmPerPx = (Math.PI / 180 * R) / ppd, tp = $('nomtype').value, minD = Number($('nomdia').value) || 0, cap = Number($('nomden').value) * 14, boxes = [], list = NOM.rows.filter((r) => (!tp || r.type === tp) && r.diam >= minD).sort((a, b) => b.diam - a.diam);
     let drawn = 0; for (const r of list) { if (drawn >= cap) break; if (r.diam && r.diam / kmPerPx < 6) continue; const p = xProj(r.lon, r.lat); if (!p || p[0] < -20 || p[1] < -20 || p[0] > W + 20 || p[1] > H + 20) continue; const fs = Math.max(10, Math.min(15, 9 + Math.log2(Math.max(1, r.diam / kmPerPx / 6)) * 1.2)); ctx.font = '600 ' + fs + 'px system-ui'; const tw = ctx.measureText(r.name).width, bx = { x: p[0] - tw / 2 - 3, y: p[1] - fs / 2 - 14, w: tw + 6, h: fs + 4 };
       if (boxes.some((o) => bx.x < o.x + o.w && bx.x + bx.w > o.x && bx.y < o.y + o.h && bx.y + bx.h > o.y)) continue; boxes.push(bx); drawn++; ctx.fillStyle = '#ffe9a8'; ctx.beginPath(); ctx.arc(p[0], p[1], 2.2, 0, 7); ctx.fill(); xText(ctx, r.name, p[0], p[1] - 10, fs, '#ffe9a8'); } } });
+
+// ===== EXTRAS 17 (1.2) =====
+// ---------- ready-made survey lists in one click ----------
+(function listButtons() {
+  const box = $('vorbox'); if (!box) return; const L = [['CDS', 'https://alasky.cds.unistra.fr/MocServer/query?dataproduct_type=image&hips_service_url=*&get=record&fmt=ascii'], ['ESA Sky', 'https://skies.esac.esa.int/hipslist'], ['IRSA', 'https://irsa.ipac.caltech.edu/data/hips/list'], ['MAST', 'https://stpubdata.s3.us-east-1.amazonaws.com/mast/skybackgrounds/hips_list'], ['Stellarium', 'https://data.stellarium.org/surveys/hipslist'], ['CANFAR', 'https://hips.canfar.net/hipslist.txt']];
+  const d = document.createElement('div'); d.innerHTML = '<div class="dim" style="margin-top:6px">Survey lists, one click each:</div><div id="lstbtns" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px"></div>'; box.querySelector('.body').insertBefore(d, $('vorinfo'));
+  const go = async (url) => { $('listurl').value = url; await $('loadlist').onclick(); };
+  L.forEach(([n, u]) => { const b = document.createElement('button'); b.textContent = n; b.title = u; b.onclick = () => go(u); $('lstbtns').appendChild(b); });
+  const all = document.createElement('button'); all.textContent = 'All of these'; all.onclick = async () => { for (const [, u] of L) await go(u); }; $('lstbtns').appendChild(all);
+})();
+// ---------- VO registry: several mirrors, GET first (no preflight) ----------
+const VOR_EPS = ['https://registry.euro-vo.org/regtap/tap/sync', 'https://reg.g-vo.org/tap/sync', 'https://vao.stsci.edu/RegTAP/TapService.aspx/sync'];
+vorLoad = async function (manual) {
+  if (VOR.busy) return; VOR.busy = true; $('vorinfo').textContent = 'Asking the VO registry …';
+  const q = "SELECT DISTINCT res_title, ivoid, access_url FROM rr.capability NATURAL JOIN rr.interface NATURAL JOIN rr.resource WHERE standard_id LIKE 'ivo://ivoa.net/std/hips%' AND intf_role='std'", prm = { REQUEST: 'doQuery', LANG: 'ADQL', FORMAT: 'csv', MAXREC: '3000', QUERY: q }, errs = [];
+  try {
+    let t = null, used = '';
+    for (const ep of VOR_EPS) { for (const how of ['GET', 'POST']) { try { const r = how === 'GET' ? await fetch(ep + '?' + new URLSearchParams(prm)) : await fetch(ep, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(prm) }); const x = await r.text(); if (!r.ok || /<VOTABLE|<html/i.test(x.slice(0, 400))) throw new Error('HTTP ' + r.status); t = x; used = ep; break; } catch (e) { errs.push(new URL(ep).hostname + ' ' + how + ': ' + (e && e.message || e)); } } if (t) break; }
+    if (!t) throw new Error('no registry mirror answered (' + errs.slice(-3).join('; ') + ')');
+    const rows = nedCsv(t), have = new Set(SURVEYS.map((s) => covKey(s.u))), ids = new Set(SURVEYS.map((s) => String(s.id || '').toLowerCase())); let add = 0;
+    for (const o of rows) { const u = String(o.access_url || '').trim().replace(/\/+$/, ''); if (!/^https:\/\//i.test(u)) continue; const id = String(o.ivoid || '').replace(/^ivo:\/\//, ''); if (have.has(covKey(u)) || ids.has(id.toLowerCase())) continue; SURVEYS.push({ g: 'VO Registry', n: o.res_title || id, u, w: null, id, vor: true }); have.add(covKey(u)); add++; }
+    VOR.n = SURVEYS.filter((s) => s.vor).length; $('vorinfo').textContent = rows.length + ' HiPS records from ' + new URL(used).hostname + '; ' + add + ' new ones added (' + VOR.n + ' in total).'; try { svFillFilters(); } catch (e) { /* ignore */ } renderList();
+  } catch (e) { $('vorinfo').textContent = 'VO registry query failed: ' + (e && e.message || e); }
+  VOR.busy = false;
+};
+// ---------- random start ----------
+const RAND_OBJ = [['the Orion Nebula (M42)', 83.82, -5.39, 1.3], ['the Andromeda Galaxy (M31)', 10.68, 41.27, 3.2], ['the Pleiades', 56.87, 24.12, 2.6], ['the Crab Nebula (M1)', 83.63, 22.01, 0.35], ['the Eagle Nebula (M16)', 274.7, -13.8, 0.7], ['the Horsehead Nebula', 85.25, -2.46, 1.1], ['the Rosette Nebula', 98.0, 4.9, 2.6], ['the Lagoon Nebula (M8)', 270.9, -24.4, 1.3], ['the Trifid Nebula (M20)', 270.6, -23.03, 0.7], ['the Carina Nebula', 161.3, -59.7, 2.2], ['the Whirlpool Galaxy (M51)', 202.47, 47.2, 0.45], ['the Sombrero Galaxy (M104)', 190.0, -11.62, 0.35], ['the Veil Nebula', 312.0, 30.7, 3.5], ['the Helix Nebula', 337.41, -20.84, 0.8], ['the Ring Nebula (M57)', 283.4, 33.03, 0.15], ['the Dumbbell Nebula (M27)', 299.9, 22.72, 0.35], ['the North America Nebula', 314.7, 44.3, 5], ['the Triangulum Galaxy (M33)', 23.46, 30.66, 1.6], ['the Large Magellanic Cloud', 80.9, -69.75, 9], ['the Small Magellanic Cloud', 13.2, -72.8, 5.5], ['Omega Centauri', 201.7, -47.48, 1.1], ['the Pinwheel Galaxy (M101)', 210.8, 54.35, 0.55], ['the Tarantula Nebula', 84.68, -69.1, 0.9], ['the Heart Nebula', 38.2, 61.45, 2.2], ['the Pelican Nebula', 312.8, 44.4, 1.6], ['the Vela supernova remnant', 128.3, -45.2, 6], ['Bode\'s Galaxy (M81) and the Cigar (M82)', 148.9, 69.4, 1.2], ['Centaurus A', 201.37, -43.02, 0.9], ['the Virgo galaxy M87', 187.7, 12.4, 0.35], ['the Great Globular Cluster (M13)', 250.42, 36.46, 0.5], ['the Orion belt and sword', 84.0, -2.5, 8], ['the Cat\'s Paw Nebula', 260.0, -36.0, 1.2], ['the Flame and Horsehead region', 85.4, -2.3, 2.5]];
+(function randStart() {
+  const lab = $('pauto') && $('pauto').parentNode; if (lab) { const l = document.createElement('label'); l.className = 'inl'; l.innerHTML = '<input id="prand" type="checkbox"> Start on a random showpiece object (nebula, galaxy, cluster)'; lab.after(l); $('prand').checked = store.get('al.rand') !== '0'; $('prand').onchange = () => store.set('al.rand', $('prand').checked ? '1' : '0'); }
+  if (store.get('al.rand') === '0' || startState.ra !== undefined || (startState.L && startState.L.length)) return;
+  const o = RAND_OBJ[Math.floor(Math.random() * RAND_OBJ.length)]; let moved = false; const mark = () => { moved = true; }; adiv.addEventListener('pointerdown', mark, { once: true });
+  setTimeout(() => { if (moved || window.PLN_ON) return; try { aladin.gotoRaDec(o[1], o[2]); aladin.setFoV(o[3]); msg('Random pick: ' + o[0] + '. Turn this off under Preferences.'); } catch (e) { /* ignore */ } }, 1800);
+})();
+// ---------- planetary off: back to the all-sky projection ----------
+// (done in the page itself: see patch)
+// ---------- nomenclature search ----------
+(function nomSearchUi() {
+  const d = document.createElement('div'); d.innerHTML = '<div class="r2"><input id="nomq" type="text" placeholder="Search names, e.g. Gale, Tycho, Olympus" style="flex:1;min-width:0"></div><div id="nomres" style="max-height:170px;overflow:auto"></div>'; $('nominfo').after(d);
+  const fov = (r) => { const R = terRadius() || 1; return Math.max(0.05, Math.min(60, (r.diam || 20) / (Math.PI / 180 * R) * 3.5)); };
+  const go = (r) => { try { aladin.gotoRaDec(r.lon, r.lat); aladin.setFoV(fov(r)); } catch (e) { /* ignore */ } msg(r.name + (r.type ? ' (' + r.type + ')' : '') + ': lat ' + r.lat.toFixed(2) + '°, lon ' + r.lon.toFixed(2) + '° E' + (r.diam ? ', ' + r.diam + ' km' : '')); };
+  window.nomGo = go;
+  const run = () => { const q = $('nomq').value.trim().toLowerCase(), box = $('nomres'); box.textContent = ''; if (q.length < 2) return; if (!NOM.rows.length) { box.textContent = 'Switch on "Show names" first so the list gets loaded.'; return; } const hit = NOM.rows.filter((r) => r.name.toLowerCase().includes(q)).sort((a, b) => (a.name.toLowerCase().startsWith(q) ? 0 : 1) - (b.name.toLowerCase().startsWith(q) ? 0 : 1) || b.diam - a.diam).slice(0, 40);
+    if (!hit.length) { box.textContent = 'No name contains that.'; return; } hit.forEach((r) => { const b = document.createElement('div'); b.className = 'mrow'; b.style.cursor = 'pointer'; b.textContent = r.name + '  ·  ' + r.type + (r.diam ? '  ·  ' + r.diam + ' km' : ''); b.onclick = () => go(r); box.appendChild(b); }); };
+  $('nomq').addEventListener('input', run); $('nomq').addEventListener('keydown', (e) => { if (e.key === 'Enter') { const r = NOM.rows.find((x) => x.name.toLowerCase() === $('nomq').value.trim().toLowerCase()) || NOM.rows.find((x) => x.name.toLowerCase().includes($('nomq').value.trim().toLowerCase())); if (r) go(r); } });
+  const o = window.plnSearch; window.plnSearch = (q) => { if (o && o(q)) return true; if (!NOM.rows.length || NOM.body !== PLN.body) return false; const s = String(q || '').trim().toLowerCase().replace(/\s+(crater|mons|vallis|planitia|patera|catena|fossa|dorsum|rupes|tholus|terra)$/, ''); if (s.length < 3) return false; const r = NOM.rows.find((x) => x.name.toLowerCase() === s) || NOM.rows.find((x) => x.name.toLowerCase() === String(q).trim().toLowerCase()); if (r) { go(r); return true; } return false; };
+})();
+// ---------- RGB cube: own colour per channel, move the channels ----------
+const RGB_TINT0 = [[255, 0, 0], [0, 255, 0], [0, 0, 255]];
+const tintHex2rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)], tintRgb2hex = (c) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+rgbPaint = function (it) {
+  const c = CUBE.c, R = CUBE.rgbCfg; if (!c || !R || !it.dw) return; R.tint = R.tint || RGB_TINT0.map((t) => t.slice()); R.off = R.off || [[0, 0], [0, 0], [0, 0]]; R.spread = R.spread || 0;
+  const n = c.w * c.h, dw = it.dw, dh = it.dh, sx = c.w / dw, sy = c.h / dh, f = RGB_CURVES[R.stretch] || RGB_CURVES.linear, pl = R.ch.map((k) => c.data.subarray(k * n, (k + 1) * n));
+  const cuts = [0, 1, 2].map((i) => rgbCut(c, R.ch[i], R.lo[i], R.hi[i])); if (R.link) { cuts[1] = cuts[0]; cuts[2] = cuts[0]; }
+  const ox = [0, 1, 2].map((k) => Math.round(R.off[k][0] + (k - 1) * R.spread)), oy = [0, 1, 2].map((k) => Math.round(R.off[k][1])), out = new Uint8ClampedArray(dw * dh * 4);
+  for (let y = 0; y < dh; y++) { const j0 = Math.floor((dh - 1 - y) * sy);
+    for (let x = 0; x < dw; x++) { const i0 = Math.floor(x * sx), o = (y * dw + x) * 4; let r = 0, g = 0, b = 0, any = false;
+      for (let k = 0; k < 3; k++) { const i = i0 - ox[k], j = j0 - oy[k]; if (i < 0 || j < 0 || i >= c.w || j >= c.h) continue; const v = pl[k][j * c.w + i]; if (!Number.isFinite(v)) continue; any = true; let t = (v - cuts[k][0]) / ((cuts[k][1] - cuts[k][0]) || 1e-30); t = t < 0 ? 0 : t > 1 ? 1 : t; t = f(t); r += t * R.tint[k][0]; g += t * R.tint[k][1]; b += t * R.tint[k][2]; }
+      if (!any) continue; out[o] = r; out[o + 1] = g; out[o + 2] = b; out[o + 3] = 255; } }
+  const cv = document.createElement('canvas'); cv.width = dw; cv.height = dh; cv.getContext('2d').putImageData(new ImageData(out, dw, dh), 0, 0); it.bm = cv;
+};
+(function rgbTintUi() {
+  const pn = $('cbrgb'); if (!pn) return; const d = document.createElement('div'); d.innerHTML = '<div class="dim" style="margin-top:6px">Colour and position of each channel. Pull them apart with Spread and slide them back together to watch the picture form.</div>' +
+    [0, 1, 2].map((k) => '<div class="cb"><span class="dim" style="width:48px">Ch ' + 'RGB'[k] + '</span><input type="color" id="cbt' + k + '" value="' + tintRgb2hex(RGB_TINT0[k]) + '" title="Colour of this channel"><span class="dim">x</span><input id="cbx' + k + '" type="number" value="0" step="1" style="width:56px" title="Shift right (pixels)"><span class="dim">y</span><input id="cby' + k + '" type="number" value="0" step="1" style="width:56px" title="Shift up (pixels)"></div>').join('') +
+    '<div class="cb"><span class="dim">Spread</span><input id="cbspr" type="range" min="0" max="200" value="0" style="flex:1"><button id="cbasm" title="Animate the channels sliding together">Assemble</button><button id="cbtre" title="Back to red, green, blue and no shift">Reset</button></div>'; pn.appendChild(d);
+  const rd = () => { const R = CUBE.rgbCfg; if (!R) return; R.tint = [0, 1, 2].map((k) => tintHex2rgb($('cbt' + k).value)); R.off = [0, 1, 2].map((k) => [Number($('cbx' + k).value) || 0, Number($('cby' + k).value) || 0]); R.spread = Number($('cbspr').value) || 0; if (CUBE.it && CUBE.it.rgbOn) { lfRebuildBitmap(CUBE.it); XOV.poke(); } };
+  [0, 1, 2].forEach((k) => { ['cbt', 'cbx', 'cby'].forEach((p) => $(p + k).addEventListener('input', rd)); }); $('cbspr').addEventListener('input', rd);
+  setInterval(() => { if (CUBE.c) { const m = Math.max(10, Math.round(CUBE.c.w * 0.4)); if ($('cbspr').max !== String(m)) $('cbspr').max = String(m); } }, 800);
+  $('cbtre').onclick = () => { [0, 1, 2].forEach((k) => { $('cbt' + k).value = tintRgb2hex(RGB_TINT0[k]); $('cbx' + k).value = 0; $('cby' + k).value = 0; }); $('cbspr').value = 0; rd(); };
+  $('cbasm').onclick = () => { const mx = Math.max(10, Math.round((CUBE.c ? CUBE.c.w : 400) * 0.3)); let t = 0; const id = setInterval(() => { t = Math.min(1, t + 0.03); $('cbspr').value = String(Math.round(mx * (1 - t * t * (3 - 2 * t)))); rd(); if (t >= 1) clearInterval(id); }, 40); };
+})();
+// ---------- 3D cube: detail, stretch, colours ----------
+C3.budget = 26000; C3.sfName = 'sqrt'; C3.cmName = 'inferno'; const C3SF = { linear: (t) => t, sqrt: Math.sqrt, asinh: (t) => Math.asinh(10 * t) / Math.asinh(10), log: (t) => Math.log1p(1000 * t) / Math.log1p(1000), pow2: (t) => t * t, pow3: (t) => t * t * t }; C3.sf = C3SF.sqrt;
+const __c3b = c3Build;
+c3Build = function () {
+  const first = !C3.el; __c3b(); if (!first) return; const bar = C3.el.querySelector('.bar'), d = document.createElement('div'); d.className = 'bar'; d.style.flexWrap = 'wrap'; d.style.gap = '8px';
+  const opt = (a) => a.map((o) => '<option value="' + o[0] + '">' + o[1] + '</option>').join('');
+  d.innerHTML = '<label>Detail <select id="c3det">' + opt([[8000, 'Low (8k voxels)'], [26000, 'Normal (26k)'], [100000, 'High (100k)'], [400000, 'Very high (400k)'], [1500000, 'Ultra (1.5M)'], [4000000, 'Maximum (4M, slow)']]) + '</select></label><label>Stretch <select id="c3str">' + opt([['linear', 'Linear'], ['sqrt', 'Square root'], ['asinh', 'Asinh'], ['log', 'Log'], ['pow2', 'Power 2'], ['pow3', 'Power 3']]) + '</select></label><label>Colours <select id="c3cm">' + opt(Object.keys(FITS_MAPS).map((k) => [k, k])) + '</select></label><span id="c3dn" class="dim"></span>';
+  bar.after(d); const q = C3.q; q('c3det').value = String(C3.budget); q('c3str').value = C3.sfName; q('c3cm').value = C3.cmName;
+  q('c3det').onchange = () => { C3.budget = Number(q('c3det').value); q('c3dn').textContent = 'Rebuilding …'; setTimeout(() => { c3Prep(); q('c3dn').textContent = C3.V.n.toLocaleString() + ' voxels' + (C3.V.fxy > 1 || C3.V.fz > 1 ? ' (cells of ' + C3.V.fxy + '×' + C3.V.fxy + '×' + C3.V.fz + ' pixels averaged)' : ' (every pixel)'); C3.tex = {}; c3Draw(); }, 30); };
+  q('c3str').onchange = () => { C3.sfName = q('c3str').value; C3.sf = C3SF[C3.sfName]; C3.tex = {}; c3Draw(); };
+  q('c3cm').onchange = () => { C3.cmName = q('c3cm').value; C3.lutI = c3Lut(FITS_MAPS[C3.cmName]); C3.maps = {}; C3.tex = {}; c3Draw(); };
+};
+const __c3o = c3Open; c3Open = function () { __c3o(); if (C3.q && C3.el && C3.on && C3.V && C3.q('c3dn')) C3.q('c3dn').textContent = C3.V.n.toLocaleString() + ' voxels'; };
+// while dragging a big voxel cloud only a thinned set is drawn
+(function () { const o = C3.cv; })();
+// ---------- more blend modes (applied by the render) ----------
+Object.assign(BLENDS, { subtract: { label: 'Subtract', live: false, s: 'SrcAlpha', d: 'OneMinusSrcAlpha', op: 'source-over', px: 'sub' }, divide: { label: 'Divide (equal = mid grey)', live: false, s: 'SrcAlpha', d: 'OneMinusSrcAlpha', op: 'source-over', px: 'div' }, average: { label: 'Average', live: false, s: 'SrcAlpha', d: 'OneMinusSrcAlpha', op: 'source-over', px: 'avg' }, lburn: { label: 'Linear burn', live: false, s: 'SrcAlpha', d: 'OneMinusSrcAlpha', op: 'source-over', px: 'lburn' }, absdiff: { label: 'Absolute difference', live: false, s: 'SrcAlpha', d: 'OneMinusSrcAlpha', op: 'source-over', px: 'abs' } });
+function blendDrawX(ctx, src, e, dx, dy, dw, dh) {
+  const b = BLENDS[e.bl] || BLENDS.normal; if (!b.px) { ctx.globalCompositeOperation = b.op; ctx.drawImage(src, dx, dy, dw, dh); return; }
+  const W = Math.round(dw), H = Math.round(dh), X = Math.round(dx), Y = Math.round(dy), t = document.createElement('canvas'); t.width = W; t.height = H; const tc = t.getContext('2d', { willReadFrequently: true }); tc.drawImage(src, 0, 0, W, H);
+  const s = tc.getImageData(0, 0, W, H), d = ctx.getImageData(X, Y, W, H), a = Number.isFinite(e.op) ? e.op : 1, S = s.data, D = d.data;
+  for (let i = 0; i < D.length; i += 4) { const sa = S[i + 3] / 255 * a; if (sa <= 0) continue; for (let k = 0; k < 3; k++) { const dv = D[i + k] / 255, sv = S[i + k] / 255; let r;
+      if (b.px === 'sub') r = dv - sv; else if (b.px === 'div') r = dv / Math.max(sv, 1 / 255) * 0.5 + (dv > 0 ? 0 : 0); else if (b.px === 'avg') r = (dv + sv) / 2; else if (b.px === 'lburn') r = dv + sv - 1; else r = Math.abs(dv - sv);
+      r = Math.max(0, Math.min(1, r)); D[i + k] = (dv + (r - dv) * sa) * 255; } }
+  ctx.putImageData(d, X, Y);
+}
+// ===== ESO science archive: ObsCore search, footprints, SODA cutouts =====
+const ESO = { rows: [], ov: null, sel: null, ver: 0, TAP: 'https://archive.eso.org/tap_obs/sync' };
+const ESO_LINES = [['Hα 656.28 nm', 656.28e-9, 'opt', '6562.80 A'], ['[N II] 658.35 nm', 658.35e-9, 'opt', '6583.45 A'], ['[O III] 500.69 nm', 500.69e-9, 'opt', '5006.84 A'], ['Hβ 486.13 nm', 486.13e-9, 'opt', '4861.33 A'], ['[S II] 671.6 nm', 671.64e-9, 'opt', '6716.44 A'], ['[O II] 372.7 nm', 372.7e-9, 'opt', ''], ['Paα 1.875 µm', 1875.1e-9, 'ir', ''], ['Brγ 2.166 µm', 2166.1e-9, 'ir', ''], ['H₂ 2.122 µm', 2121.8e-9, 'ir', ''], ['CO(1-0) 115.27 GHz', 299792458 / 115.2712018e9, 'mm', '115.2712 GHz'], ['CO(2-1) 230.54 GHz', 299792458 / 230.538e9, 'mm', '230.538 GHz'], ['CO(3-2) 345.80 GHz', 299792458 / 345.79599e9, 'mm', ''], ['[C II] 1900.5 GHz', 299792458 / 1900.5369e9, 'mm', '']];
+const ESO_AUTO = { MUSE: [0, 2, 1, 3, 4], SINFONI: [8, 7, 6], KMOS: [0, 8, 7, 6], ALMA: [10, 9, 11, 12], default: [0, 2, 8, 10] };
+addIn('Archives', 'esobox', 'ESO science archive (images and cubes)',
+  '<div class="dim">Finds ESO observations in the current view (VLT, VISTA, VST, MUSE, ALMA …) and fetches small cutouts of them straight into the viewer.</div><div class="r2"><label class="inl">Type <select id="esot"><option value="both">Images and cubes</option><option value="cube">Cubes (MUSE, ALMA, SINFONI, KMOS)</option><option value="image">Images (VLT, VISTA, VST)</option></select></label></div>' +
+  '<div class="r2"><button id="esogo" style="flex:1">Search this view</button><button id="esoclr">Clear</button></div><div id="esoinfo" class="dim"></div><div id="esolist" style="max-height:220px;overflow:auto"></div>' +
+  '<div style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin-top:8px">Cutout</div><div class="r2"><label class="inl">Radius <input id="esorad" type="number" value="1" min="0.1" step="0.1" style="width:56px"> arcmin</label></div>' +
+  '<div class="r2"><label class="inl">Line <select id="esoline" style="max-width:170px"><option value="">Whole spectral range</option>' + ESO_LINES.map((l, i) => '<option value="' + i + '">' + l[0] + '</option>').join('') + '</select></label><label class="inl"><input id="esoauto" type="checkbox" checked> pick by instrument</label></div>' +
+  '<div class="r2"><label class="inl">Redshift z <input id="esoz" type="text" value="0" style="width:56px"></label><label class="inl">± <input id="esow" type="text" value="1500" style="width:56px"> km/s</label></div><div class="dim">Only public data can be fetched. The line choice sets the wavelength slice cut out of a cube; the same line is then set as the rest line in the cube viewer.</div>');
+function esoPoly(r) {
+  const n = String(r.s_region || '').split(/polygon/i).slice(1).map((p) => (p.replace(/^[^\d\-+.]*(ICRS|J2000|FK5|GALACTIC|UNKNOWNFRAME)?/i, '').match(/-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/gi) || []).map(Number)), out = [];
+  const lim = Math.max(1.5, (Number(r.s_fov) || 0) * 3), ra0 = Number(r.s_ra), dec0 = Number(r.s_dec);
+  for (const nn of n) { let pts = []; for (let i = 0; i + 1 < nn.length; i += 2) pts.push([nn[i], nn[i + 1]]); if (pts.length < 3) continue; if (pts.length > 80) { const st = Math.ceil(pts.length / 80); pts = pts.filter((_, q) => q % st === 0); }
+    if (pts.some((q) => !Number.isFinite(q[0]) || !Number.isFinite(q[1]) || Math.abs(q[1]) > 90 || angSepDeg(q, [ra0, dec0]) > lim)) continue; out.push(pts); }
+  if (!out.length) { const h = Math.max(0.002, (Number(r.s_fov) || 0.02) / 2), c = Math.max(0.1, Math.cos(dec0 * Math.PI / 180)), w = h / c; out.push([[ra0 - w, dec0 - h], [ra0 + w, dec0 - h], [ra0 + w, dec0 + h], [ra0 - w, dec0 + h]]); r._box = true; }
+  return out;
+}
+function esoDraw() { ESO.ver++; XOV.poke(); }
+XOV.add({ name: 'ESO footprints', z: 4, active: () => ESO.rows.length > 0, sig: () => ESO.ver + ':' + (ESO.sel ? 1 : 0),
+  draw(ctx, W, H) { ctx.lineJoin = 'round'; for (const r of ESO.rows) { const sel = r === ESO.sel; ctx.strokeStyle = sel ? '#ffffff' : (r.dataproduct_type === 'cube' ? '#ff7de0' : '#ffd166'); ctx.fillStyle = sel ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,0)'; ctx.lineWidth = sel ? 2.6 : 1.3;
+    for (const pts of r._poly) { ctx.beginPath(); let ok = 0; pts.forEach((p, i) => { const q = xProj(p[0], p[1]); if (!q || !Number.isFinite(q[0]) || Math.abs(q[0]) > 1e5 || Math.abs(q[1]) > 1e5) return; ok++; if (i === 0 || !ok) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]); }); if (ok > 2) { ctx.closePath(); ctx.stroke(); if (sel) ctx.fill(); } } } } });
+function esoLineFor(r) {
+  if ($('esoline').value !== '' && !$('esoauto').checked) return ESO_LINES[Number($('esoline').value)]; const z = Number($('esoz').value) || 0, lo = Number(r.em_min), hi = Number(r.em_max), ins = String(r.instrument_name || '').toUpperCase(); const key = Object.keys(ESO_AUTO).find((k) => ins.includes(k)) || 'default';
+  if ($('esoauto').checked) { for (const i of ESO_AUTO[key]) { const w = ESO_LINES[i][1] * (1 + z); if (!Number.isFinite(lo) || !Number.isFinite(hi) || (w >= lo && w <= hi)) return ESO_LINES[i]; } } return $('esoline').value !== '' ? ESO_LINES[Number($('esoline').value)] : null;
+}
+function esoRowText(r) { const em = Number(r.em_min) ? (Number(r.em_min) < 1e-3 ? (Number(r.em_min) * 1e9).toFixed(0) + '–' + (Number(r.em_max) * 1e9).toFixed(0) + ' nm' : (299792458 / Number(r.em_max) / 1e9).toFixed(0) + '–' + (299792458 / Number(r.em_min) / 1e9).toFixed(0) + ' GHz') : ''; return (r.instrument_name || '') + ' ' + r.dataproduct_type + ' · ' + (r.target_name || r.obs_id || '') + (em ? ' · ' + em : '') + (r.t_exptime ? ' · ' + Math.round(r.t_exptime) + ' s' : ''); }
+async function esoQuery(ra, dec, rad, type) {
+  const dp = type === 'both' ? "dataproduct_type IN ('cube','image')" : "dataproduct_type='" + type + "'", cols = '*';
+  const qs = ["SELECT TOP 300 " + cols + " FROM ivoa.ObsCore WHERE " + dp + " AND intersects(circle('ICRS'," + ra + ',' + dec + ',' + rad + '), s_region)=1', "SELECT TOP 300 " + cols + " FROM ivoa.ObsCore WHERE " + dp + ' AND s_ra BETWEEN ' + (ra - rad / Math.max(0.1, Math.cos(dec * Math.PI / 180))) + ' AND ' + (ra + rad / Math.max(0.1, Math.cos(dec * Math.PI / 180))) + ' AND s_dec BETWEEN ' + (dec - rad) + ' AND ' + (dec + rad)];
+  let last = null; for (const q of qs) { try { const r = await fetch(ESO.TAP + '?' + new URLSearchParams({ REQUEST: 'doQuery', LANG: 'ADQL', FORMAT: 'votable', MAXREC: '300', QUERY: q })), t = await r.text(); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + t.replace(/<[^>]+>/g, ' ').trim().slice(0, 140)); return mastParseVotable(t); } catch (e) { last = e; } } throw last;
+}
+async function esoGo() {
+  const c = aladin.getRaDec(), fov = aladin.getFov()[0], rad = Math.max(0.01, Math.min(3, fov * 0.6)); $('esoinfo').textContent = 'Asking the ESO archive …'; $('esogo').disabled = true;
+  try { const rows = await esoQuery(c[0], c[1], rad, $('esot').value); rows.forEach((r) => { r.s_ra = Number(r.s_ra); r.s_dec = Number(r.s_dec); r._poly = esoPoly(r); }); ESO.rows = rows.filter((r) => Number.isFinite(r.s_ra) && Number.isFinite(r.s_dec)); ESO.sel = null; esoDraw(); esoList();
+    $('esoinfo').textContent = ESO.rows.length + ' observations within ' + rad.toFixed(2) + '° (pink = cubes, yellow = images)' + (ESO.rows.length >= 300 ? '. First 300 only: zoom in for the rest' : '') + '.'; } catch (e) { $('esoinfo').textContent = 'ESO search failed: ' + (e && e.message || e); }
+  $('esogo').disabled = false;
+}
+function esoList() { const box = $('esolist'); box.textContent = ''; ESO.rows.slice().sort((a, b) => (Number(b.t_exptime) || 0) - (Number(a.t_exptime) || 0)).slice(0, 100).forEach((r) => { const el = document.createElement('div'); el.className = 'mrow'; el.textContent = esoRowText(r); const sm = document.createElement('small'); sm.textContent = r.obs_id || r.dp_id || ''; el.appendChild(sm); const acts = document.createElement('div'); acts.className = 'macts';
+    const b = document.createElement('button'); b.textContent = r.dataproduct_type === 'cube' ? 'Cutout → 3D cube' : 'Cutout → sky'; b.onclick = (ev) => { ev.stopPropagation(); esoCutout(r); }; acts.appendChild(b); const a = document.createElement('a'); a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'archive page'; a.href = 'https://archive.eso.org/dataset/' + encodeURIComponent(r.dp_id || ''); a.onclick = (ev) => ev.stopPropagation(); acts.appendChild(a); el.appendChild(acts);
+    el.onclick = () => { ESO.sel = r; esoDraw(); try { aladin.gotoRaDec(r.s_ra, r.s_dec); } catch (e) { /* ignore */ } }; box.appendChild(el); }); }
+function esoParseDatalink(xml, fallbackId) {
+  const doc = new DOMParser().parseFromString(xml, 'text/xml'), out = { soda: null, id: fallbackId, products: [] };
+  for (const res of [...doc.getElementsByTagName('RESOURCE')]) { if (res.getAttribute('type') !== 'meta' || !/adhoc:service/.test(res.getAttribute('utype') || '')) continue; const prm = {}; res.querySelectorAll('PARAM').forEach((p) => { prm[p.getAttribute('name')] = p.getAttribute('value') || ''; }); const std = prm.standardID || ''; if (/soda#(sync|async)/i.test(std) && prm.accessURL && (!out.soda || /sync/i.test(std))) { out.soda = prm.accessURL; if (prm.ID) out.id = prm.ID; } }
+  return out;
+}
+async function esoCutout(r) {
+  try {
+    const id = r.obs_publisher_did || ('ivo://eso.org/ID?' + r.dp_id), rad = Math.max(0.1, Number($('esorad').value) || 1) / 60; msg('Asking ESO for the cutout service of ' + (r.dp_id || r.obs_id) + ' …');
+    const dl = await fetch('https://archive.eso.org/datalink/links?ID=' + encodeURIComponent(id)); if (!dl.ok) throw new Error('DataLink answered HTTP ' + dl.status); const link = esoParseDatalink(await dl.text(), id); if (!link.soda) throw new Error('ESO offers no cutout service for this product (it may be proprietary or too small to cut). Use the archive page link.');
+    const view = aladin.getRaDec(); let ra = r.s_ra, dec = r.s_dec; if (angSepDeg(view, [r.s_ra, r.s_dec]) < Math.max(0.05, aladin.getFov()[0])) { ra = view[0]; dec = view[1]; }
+    let url = link.soda + (link.soda.includes('?') ? '&' : '?') + 'ID=' + encodeURIComponent(link.id) + '&CIRCLE=' + ra.toFixed(6) + ' ' + dec.toFixed(6) + ' ' + rad.toFixed(6), line = null;
+    if (r.dataproduct_type === 'cube') { line = esoLineFor(r); const z = Number($('esoz').value) || 0, w = Math.max(50, Number($('esow').value) || 1500) / 299792.458; let lo = Number(r.em_min), hi = Number(r.em_max);
+      if (line) { const c0 = line[1] * (1 + z); lo = Math.max(lo || 0, c0 * (1 - w)); hi = Math.min(hi || Infinity, c0 * (1 + w)); if (!(hi > lo)) { throw new Error(line[0] + ' at z=' + z + ' (' + (c0 * 1e9).toFixed(1) + ' nm) is outside this cube\'s range.'); } } else if (Number.isFinite(lo) && Number.isFinite(hi)) { const m = (lo + hi) / 2, h = (hi - lo) / 2 * 0.2; lo = m - h; hi = m + h; }
+      if (Number.isFinite(lo) && Number.isFinite(hi)) url += '&BAND=' + lo.toExponential(8) + ' ' + hi.toExponential(8); }
+    msg('Downloading the ' + (r.dataproduct_type === 'cube' ? 'sub-cube' : 'cutout') + ' …'); const resp = await fetch(url); const ct = resp.headers.get('content-type') || ''; if (!resp.ok || /xml|html|json/i.test(ct)) { const t = await resp.text(); throw new Error('the cutout service said: ' + (t.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) || 'HTTP ' + resp.status)); }
+    const buf = await resp.arrayBuffer(), clean = esoSanitise(buf), file = new File([clean], 'eso_' + String(r.dp_id || r.obs_id || 'cutout').replace(/[^\w.-]/g, '_') + '.fits', { type: 'application/fits' }); await lfLoad(file);
+    if (r.dataproduct_type === 'cube') { const ok = CUBE.c && CUBE.c.nz > 1; if (ok && line && line[3]) { $('cbline').value = line[3]; try { $('cbline').onchange(); } catch (e) { /* ignore */ } } if (ok) { msg('Sub-cube loaded' + (line ? ' around ' + line[0] + (line[3] ? ' (rest line set in the cube viewer)' : '') : '') + '. Opening the 3D view.'); setTimeout(() => { try { c3Open(); } catch (e) { /* ignore */ } }, 400); } }
+  } catch (e) { msg('ESO cutout failed: ' + (e && e.message || e)); }
+}
+$('esogo').onclick = esoGo; $('esoclr').onclick = () => { ESO.rows = []; ESO.sel = null; ESO.ver++; XOV.poke(); $('esolist').textContent = ''; $('esoinfo').textContent = 'Cleared.'; };
+
+// ESO cutouts can come as an empty primary plus an image extension, scaled integers or truncated: rewrite as one plain float32 image/cube
+function esoSanitise(buf) {
+  const u8 = new Uint8Array(buf), dec = new TextDecoder('latin1'), hd = []; let off = 0;
+  if (dec.decode(u8.subarray(0, 6)) !== 'SIMPLE') throw new Error('the answer is not a FITS file (' + dec.decode(u8.subarray(0, 60)).replace(/\s+/g, ' ').trim() + ')');
+  while (off + 2880 <= u8.length && hd.length < 20) { const cards = []; let end = false, pos = off; while (!end && pos + 2880 <= u8.length) { for (let c = 0; c < 36; c++) { const t = dec.decode(u8.subarray(pos + c * 80, pos + c * 80 + 80)); if (/^END(\s|$)/.test(t)) { end = true; break; } cards.push(t); } pos += 2880; } if (!end) break;
+    const g = (k) => { const c = cards.find((t) => t.slice(0, 8).trim() === k); return c && c[8] === '=' ? c.slice(10).split('/')[0].trim().replace(/^'|'$/g, '').trim() : undefined; }; const nax = Number(g('NAXIS') || 0), dims = []; for (let i = 1; i <= nax; i++) dims.push(Number(g('NAXIS' + i)));
+    const bp = Number(g('BITPIX') || 8), n = nax ? dims.reduce((a, b) => a * b, 1) : 0, pc = Number(g('PCOUNT') || 0), bytes = Math.abs(bp) / 8 * (n + pc) * Number(g('GCOUNT') || 1); hd.push({ cards, g, nax, dims, bp, n, dataAt: pos, bytes, xt: g('XTENSION') }); off = pos + Math.ceil(bytes / 2880) * 2880; }
+  const list = hd.map((h, i) => (i ? 'ext' + i + ' ' + (h.xt || '') : 'primary') + ' ' + (h.nax ? h.dims.join('x') : 'empty') + ' bitpix ' + h.bp).join('; ');
+  const h = hd.find((q) => q.nax >= 2 && q.n > 0 && !/BINTABLE|TABLE/i.test(q.xt || '') && q.g('ZIMAGE') === undefined);
+  if (!h) { const z = hd.find((q) => q.g && q.g('ZIMAGE') !== undefined); throw new Error(z ? 'this cutout is tile-compressed (fpack), which the viewer cannot read yet [' + list + ']' : 'no image found in the cutout [' + list + ']'); }
+  const bs = Number(h.g('BSCALE') || 1), bz = Number(h.g('BZERO') || 0), blank = h.g('BLANK') !== undefined ? Number(h.g('BLANK')) : null, by = Math.abs(h.bp) / 8, avail = Math.max(0, Math.min(h.n, Math.floor((u8.length - h.dataAt) / by))), dv = new DataView(buf), out = new Float32Array(h.n).fill(NaN);
+  for (let i = 0; i < avail; i++) { const q = h.dataAt + i * by; let v; if (h.bp === -32) v = dv.getFloat32(q); else if (h.bp === -64) v = dv.getFloat64(q); else if (h.bp === 16) v = dv.getInt16(q); else if (h.bp === 32) v = dv.getInt32(q); else if (h.bp === 8) v = dv.getUint8(q); else v = NaN; if (blank !== null && h.bp > 0 && v === blank) v = NaN; out[i] = Number.isFinite(v) ? v * bs + bz : NaN; }
+  const skip = /^(SIMPLE|BITPIX|NAXIS\d*|EXTEND|XTENSION|PCOUNT|GCOUNT|BSCALE|BZERO|BLANK|BUNIT_RAW|CHECKSUM|DATASUM|THEAP|TFIELDS|TTYPE\d*|TFORM\d*|END)$/, seen = new Set(), keep = [];
+  [hd[0], h].forEach((q) => q.cards.forEach((t) => { const k = t.slice(0, 8).trim(); if (!k) return; if (skip.test(k) || (k === 'COMMENT') || k === 'HISTORY') return; if (k !== 'CONTINUE' && seen.has(k) && q === h) { const ix = keep.findIndex((x) => x.slice(0, 8).trim() === k); if (ix >= 0) keep.splice(ix, 1); } seen.add(k); keep.push(t.padEnd(80).slice(0, 80)); }));
+  const top = ['SIMPLE  =                    T', 'BITPIX  =                  -32', 'NAXIS   = ' + String(h.nax).padStart(20)].concat(h.dims.map((d, i) => ('NAXIS' + (i + 1)).padEnd(8) + '= ' + String(d).padStart(20))).map((t) => t.padEnd(80)), cards = top.concat(keep, ['END'.padEnd(80)]), hb = cards.join(''), hl = Math.ceil(hb.length / 2880) * 2880, res = new Uint8Array(hl + Math.ceil(out.length * 4 / 2880) * 2880);
+  for (let i = 0; i < hl; i++) res[i] = i < hb.length ? hb.charCodeAt(i) & 255 : 32; const odv = new DataView(res.buffer); for (let i = 0; i < out.length; i++) odv.setFloat32(hl + i * 4, out[i]); return res;
+}
+// ---------- name search: more SIMBAD hosts, then Sesame ----------
+SIMBAD_TAP.push('https://simbad.cds.unistra.fr/simbad/sim-tap/sync');
+simbadTap = async function (adql) {
+  const first = Number($('smirror').value) || 0, order = SIMBAD_TAP.map((_, i) => i).sort((a, b) => (a === first ? -1 : b === first ? 1 : a - b)), params = new URLSearchParams({ request: 'doQuery', lang: 'adql', format: 'json', query: adql }), errs = [];
+  for (const i of order) { try { const r = await fetch(SIMBAD_TAP[i] + '?' + params.toString()); if (!r.ok) throw new Error('HTTP ' + r.status); const j = await r.json(), cols = j.metadata.map((m) => m.name); return { host: new URL(SIMBAD_TAP[i]).hostname, rows: j.data.map((row) => Object.fromEntries(row.map((v, k) => [cols[k], v]))) }; } catch (e) { errs.push(new URL(SIMBAD_TAP[i]).hostname + ': ' + (e && e.message || e)); } }
+  throw new Error('all SIMBAD hosts failed (' + errs.join('; ') + ')');
+};
+async function sesameGo(q) {
+  for (const base of ['https://cds.unistra.fr/cgi-bin/nph-sesame/-oI/SNV?', 'https://vizier.cfa.harvard.edu/viz-bin/nph-sesame/-oI/SNV?']) { try { const r = await fetch(base + encodeURIComponent(q)); if (!r.ok) continue; const t = await r.text(), m = t.match(/%J\s+([-+]?\d+(?:\.\d+)?)\s+([-+]?\d+(?:\.\d+)?)/); if (m) { aladin.gotoRaDec(Number(m[1]), Number(m[2])); aladin.setFoV(0.2); msg('SIMBAD was unreachable, so the position came from the Sesame resolver: ' + ((t.match(/%I\.0\s+(.+)/) || [])[1] || q) + ' at ' + Number(m[1]).toFixed(5) + ' ' + Number(m[2]).toFixed(5)); return true; } } catch (e) { /* next */ } } return false;
+}
+// ---------- 3D cube explorer: channels as coloured planes you can slide together ----------
+C3.chan = false; C3.spread = 1;
+function c3ChanCfg() { const c = CUBE.c; if (!c || c.nz < 3) return null; if (!CUBE.rgbCfg) { CUBE.rgbCfg = { ch: [0, 1, 2], lo: [1, 1, 1], hi: [99.7, 99.7, 99.7], stretch: 'asinh', link: false }; cubeRgbAuto(); } const R = CUBE.rgbCfg; R.tint = R.tint || RGB_TINT0.map((t) => t.slice()); R.off = R.off || [[0, 0], [0, 0], [0, 0]]; R.spread = R.spread || 0; return R; }
+function c3ChanTex(k) {
+  const c = CUBE.c, R = c3ChanCfg(), w = c.w, h = c.h, n = w * h, key = [R.ch[k], R.tint[k].join(), R.stretch, R.lo[k], R.hi[k], R.link ? R.ch[0] : '', w].join('|'); C3.ct = C3.ct || {}; if (C3.ct[k] && C3.ct[k].key === key) return C3.ct[k].cv;
+  const f = RGB_CURVES[R.stretch] || RGB_CURVES.linear, cut = R.link ? rgbCut(c, R.ch[0], R.lo[0], R.hi[0]) : rgbCut(c, R.ch[k], R.lo[k], R.hi[k]), pl = c.data.subarray(R.ch[k] * n, (R.ch[k] + 1) * n), cv = document.createElement('canvas'); cv.width = w; cv.height = h; const cx = cv.getContext('2d'), im = cx.createImageData(w, h), d = im.data;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const v = pl[(h - 1 - j) * w + i], o = (j * w + i) * 4; if (!Number.isFinite(v)) continue; let t = (v - cut[0]) / ((cut[1] - cut[0]) || 1e-30); t = t < 0 ? 0 : t > 1 ? 1 : f(t); const r = t * R.tint[k][0], g = t * R.tint[k][1], b = t * R.tint[k][2]; d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = Math.min(255, Math.max(r, g, b) * 4); }
+  cx.putImageData(im, 0, 0); C3.ct[k] = { key, cv }; return cv;
+}
+function c3Chan(ctx, P, dpr, hx, hy, hz, w, h, nz, wz) {
+  const R = c3ChanCfg(); if (!R) return; const s = C3.spread, planes = [0, 1, 2].map((k) => { const zt = wz(R.ch[k] + 0.5), z = nz === 3 ? (k - 1) * 0.42 * s + 0 : zt * s, ox = (R.off[k][0] + (k - 1) * R.spread) / w * 2 * hx, oy = R.off[k][1] / h * 2 * hy, tx = c3ChanTex(k), O = [-hx + ox, hy + oy, z], Ei = [hx + ox, hy + oy, z], Ej = [-hx + ox, -hy + oy, z]; return { tx, o: P(...O), a: P(...Ei), b: P(...Ej), d: P(0, 0, z)[2] }; });
+  planes.sort((p, q) => q.d - p.d).forEach((p) => { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.setTransform(dpr * (p.a[0] - p.o[0]) / w, dpr * (p.a[1] - p.o[1]) / w, dpr * (p.b[0] - p.o[0]) / h, dpr * (p.b[1] - p.o[1]) / h, dpr * p.o[0], dpr * p.o[1]); ctx.imageSmoothingEnabled = false; ctx.drawImage(p.tx, 0, 0); ctx.restore(); ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(p.o[0], p.o[1]); ctx.lineTo(p.a[0], p.a[1]); ctx.lineTo(p.a[0] + p.b[0] - p.o[0], p.a[1] + p.b[1] - p.o[1]); ctx.lineTo(p.b[0], p.b[1]); ctx.closePath(); ctx.stroke(); ctx.restore(); });
+}
+const __c3b2 = c3Build;
+c3Build = function () {
+  const first = !C3.el; __c3b2(); if (!first) return; const q = C3.q, d = document.createElement('div'); d.className = 'bar'; d.id = 'c3chbar'; d.style.cssText = 'flex-wrap:wrap;gap:8px'; d.hidden = true;
+  d.innerHTML = '<label><input type="checkbox" id="c3chk"> Colour channels</label><span id="c3chx" style="display:none;gap:8px;align-items:center;flex-wrap:wrap"><input type="color" id="c3t0" title="Channel 1 colour"><input type="color" id="c3t1" title="Channel 2 colour"><input type="color" id="c3t2" title="Channel 3 colour"><label>Apart <input type="range" id="c3spr" min="0" max="100" value="100" style="width:110px"></label><label>Sideways <input type="range" id="c3sx" min="0" max="100" value="0" style="width:90px"></label><button id="c3asm">Assemble</button><button id="c3rst">Reset</button></span>';
+  C3.el.querySelector('#c3dn').closest('.bar').after(d); const sync = () => { const c = CUBE.c; d.hidden = !(c && c.nz >= 3); const R = c && c.nz >= 3 && c3ChanCfg(); if (R) [0, 1, 2].forEach((k) => { q('c3t' + k).value = tintRgb2hex(R.tint[k]); }); };
+  C3.chSync = sync; const redraw = () => { c3Draw(); }; const tintRead = () => { const R = c3ChanCfg(); if (!R) return; R.tint = [0, 1, 2].map((k) => tintHex2rgb(q('c3t' + k).value)); redraw(); };
+  q('c3chk').onchange = () => { C3.chan = q('c3chk').checked; q('c3chx').style.display = C3.chan ? 'flex' : 'none'; if (C3.chan) { sync(); } redraw(); };
+  [0, 1, 2].forEach((k) => q('c3t' + k).addEventListener('input', tintRead)); q('c3spr').oninput = () => { C3.spread = Number(q('c3spr').value) / 100; redraw(); }; q('c3sx').oninput = () => { const R = c3ChanCfg(); if (R) { R.spread = Number(q('c3sx').value) / 100 * Math.max(10, Math.round(CUBE.c.w * 0.4)); redraw(); } };
+  q('c3asm').onclick = () => { let t = 0; const a0 = C3.spread, s0 = c3ChanCfg().spread; const id = setInterval(() => { t = Math.min(1, t + 0.03); const e = 1 - t * t * (3 - 2 * t); C3.spread = a0 * e; c3ChanCfg().spread = s0 * e; q('c3spr').value = String(Math.round(C3.spread * 100)); q('c3sx').value = String(Math.round(s0 * e / Math.max(10, Math.round(CUBE.c.w * 0.4)) * 100)); c3Draw(); if (t >= 1) clearInterval(id); }, 35); };
+  q('c3rst').onclick = () => { const R = c3ChanCfg(); R.tint = RGB_TINT0.map((t) => t.slice()); R.spread = 0; R.off = [[0, 0], [0, 0], [0, 0]]; C3.spread = 1; q('c3spr').value = '100'; q('c3sx').value = '0'; sync(); redraw(); };
+};
+const __c3o2 = c3Open; c3Open = function () { __c3o2(); if (C3.chSync) C3.chSync(); };
 
 window.__x10 = { EXP, expPlan, encodeCanvas, rgbPaint, rgbFromFiles, stackCompress, szCalc, UI_THEMES };
 window.__x9 = { PLN, plnSet, plnLoad };
